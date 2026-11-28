@@ -90,6 +90,55 @@ line, not inside it.
 `
     : '';
 
+  const elicitationSection = `
+## Asking the user before acting
+
+Elicitation lets a tool pause and ask the user a question through the client,
+then finish with their answer. Reach for it when:
+
+- **The action is consequential** — deleting, sending, paying, sharing data.
+  Confirm before acting, rather than trusting that the agent asked.
+- **A required input is missing** and only the user knows it, such as which of
+  two accounts to use.
+
+Do not use it for anything the agent could pass as a parameter, and **never to
+collect passwords, API keys, tokens or other secrets** — the spec forbids it.
+Credentials belong in an OAuth flow or in configuration.
+
+On protocol \`2026-07-28\` the tool does not send a request mid-call. It returns
+\`inputRequired({ inputRequests: { ... } })\`, the client asks the user, and the
+tool is called again with the answers in \`ctx.mcpReq.inputResponses\`. Read them
+with \`inputResponse()\` for the action and \`acceptedContent(..., schema)\` for
+validated content. A handler written this way also serves 2025-era clients${
+    isStdio ? '' : ' where the connection allows it'
+  }.
+
+Three rules keep it honest:
+
+- **Check the capability first.** Returning \`inputRequired\` to a client that did
+  not declare \`elicitation\` fails the whole call. A \`2026-07-28\` client sends
+  its capabilities with every request (\`ctx.mcpReq.envelope\`, under
+  \`CLIENT_CAPABILITIES_META_KEY\`); a 2025-era client declared them once
+  (\`server.server.getClientCapabilities()\`). Read the first, fall back to the
+  second, and when neither has \`elicitation\`, return a result that says the
+  user could not be asked.${
+    isStdio
+      ? ''
+      : `
+  Over HTTP this is also how 2025-era clients look: each request gets a fresh
+  server, so there is no connection left to carry the question.`
+  }
+- **Give every outcome its own result.** Accept, decline and cancel are three
+  different answers. Anything short of an explicit yes must say nothing happened
+  and why — never a result that reads like success.
+- **Treat the answer as input, not proof.** It arrives from the client like any
+  parameter. Validate it, and do not rely on elicitation alone where a real
+  authorization check belongs.
+
+Keep forms to one or two fields. For a choice, use \`oneOf\` entries with
+\`const\` and \`title\`, so clients show readable labels such as "Delete it".
+`;
+
   const testingSection = `
 ## Adding a tool means adding a test
 
@@ -225,7 +274,7 @@ code.
 ## Layout
 
 ${layout}
-${perRequestSection}${stdioSection}${toolDesignSection}${testingSection}${skillSection}${oauthSection}${conventions}
+${perRequestSection}${stdioSection}${toolDesignSection}${elicitationSection}${testingSection}${skillSection}${oauthSection}${conventions}
 ## Commands
 
 \`\`\`bash

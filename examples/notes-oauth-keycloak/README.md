@@ -24,7 +24,7 @@ Then, in a second terminal:
 npm run smoke
 ```
 
-`smoke` checks the whole chain: the server rejects missing and forged tokens with `401`, Alice's identity reaches the tools, and Bob cannot see Alice's notes. If it ends with `All checks passed.`, everything is wired up.
+`smoke` checks the whole chain: the server rejects missing and forged tokens with `401`, Alice's identity reaches the tools, Bob cannot see or delete Alice's notes, and `delete_note` only deletes after the user confirms. If it ends with `All checks passed.`, everything is wired up.
 
 `docker compose down` throws Keycloak's state away. The next `up` imports the realm again from scratch.
 
@@ -41,6 +41,8 @@ The Keycloak admin console is at http://localhost:8080/admin. All of these exist
 ## Connect a client
 
 The server lives at `http://localhost:3000/mcp`. When you connect, the client finds Keycloak through the server's `401` response, opens a browser so you can sign in as `alice` or `bob`, and then calls the tools with that token. Ask it to run `whoami` to confirm who you are signed in as.
+
+Ask it to delete a note to see elicitation: `delete_note` pauses and the client asks you to choose **Delete it** or **Keep it** before anything is removed. A client that does not support elicitation is told the user could not be asked, and the note stays.
 
 **MCP Inspector**
 
@@ -90,14 +92,14 @@ curl -i -X POST http://localhost:3000/mcp \
 
 [`keycloak/mcp-realm-realm.json`](keycloak/mcp-realm-realm.json) is imported on startup. It holds the configuration that the blog guide walks through in the Keycloak console:
 
-| Item                       | Why it is there                                                                                                                                                                  |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Realm `mcp-realm`          | Issuer is `http://localhost:8080/realms/mcp-realm`.                                                                                                                              |
-| Client scope `mcp:tools`   | A realm default scope with "Include in token scope" on. The server requires it (`requiredScopes` in `src/auth.ts`).                                                              |
-| Client `mcp-server-client` | Public client with PKCE, for clients that use a preset client ID (such as Cursor). Its redirect URIs cover VS Code, Cursor and loopback.                                         |
-| Client `mcp-dev-cli`       | Allows the password grant only. `npm run token` and `npm run smoke` use it to get a token without a browser. **Never put this on a real deployment.**                            |
-| Trusted Hosts policy       | Lets clients register themselves (Dynamic Client Registration) from your machine. Includes `172.29.248.1`, the Docker network gateway; see the comment in `docker-compose.yml`. |
-| Users `alice`, `bob`       | Two users, so you can see that notes are kept per user. Both are given `default-roles-mcp-realm` explicitly, because users imported from a file get no roles otherwise. |
+| Item                       | Why it is there                                                                                                                                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Realm `mcp-realm`          | Issuer is `http://localhost:8080/realms/mcp-realm`.                                                                                                                                                                                   |
+| Client scope `mcp:tools`   | A realm default scope with "Include in token scope" on. The server requires it (`requiredScopes` in `src/auth.ts`).                                                                                                                   |
+| Client `mcp-server-client` | Public client with PKCE, for clients that use a preset client ID (such as Cursor). Its redirect URIs cover VS Code, Cursor and loopback.                                                                                              |
+| Client `mcp-dev-cli`       | Allows the password grant only. `npm run token` and `npm run smoke` use it to get a token without a browser. **Never put this on a real deployment.**                                                                                 |
+| Trusted Hosts policy       | Lets clients register themselves (Dynamic Client Registration) from your machine. Includes `172.29.248.1`, the Docker network gateway; see the comment in `docker-compose.yml`.                                                       |
+| Users `alice`, `bob`       | Two users, so you can see that notes are kept per user. Both are given `default-roles-mcp-realm` explicitly, because users imported from a file get no roles otherwise.                                                               |
 | `offline_access` mapping   | Links the `offline_access` scope to the `offline_access` role. Self-registered clients (Inspector) have full scope disabled and ask for refresh tokens; without this link the token exchange fails with "Offline tokens not allowed". |
 
 The file name has to be `<realm>-realm.json`, or Keycloak refuses to import it.
@@ -112,13 +114,14 @@ npx @agentailor/create-mcp-server@0.11.0 --name=notes-oauth-keycloak --oauth --n
 
 Each change made after that is marked in the code with an `// example:` comment:
 
-| File                                                          | Change                                                                                                          |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `src/auth.ts`                                                 | Puts the token's `sub` and `preferred_username` into `AuthInfo.extra`, and requires the `mcp:tools` scope.      |
-| `src/identity.ts` (new)                                       | `callerFrom(ctx)` reads `ctx.http.authInfo` and returns the caller. On stdio and in tests, the owner is `local`. |
-| `src/notes-store.ts`                                          | Each function takes an `owner`, and notes are partitioned by it.                                                |
-| `src/tools.ts`, `src/resources.ts`                            | Pass the caller's owner into the store. Adds a `whoami` tool.                                                   |
-| `scripts/`, `docker-compose.yml`, `keycloak/`, `.env.example` | Local Keycloak, the token helper and the smoke test.                                                            |
+| File                                                          | Change                                                                                                                                                               |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/auth.ts`                                                 | Puts the token's `sub` and `preferred_username` into `AuthInfo.extra`, and requires the `mcp:tools` scope.                                                           |
+| `src/identity.ts` (new)                                       | `callerFrom(ctx)` reads `ctx.http.authInfo` and returns the caller. On stdio and in tests, the owner is `local`.                                                     |
+| `src/notes-store.ts`                                          | Each function takes an `owner`, and notes are partitioned by it.                                                                                                     |
+| `src/tools.ts`, `src/resources.ts`                            | Pass the caller's owner into the store. Adds a `whoami` tool.                                                                                                        |
+| `src/tools.ts`, `src/notes-store.ts`, `src/server.test.ts`    | Adds `delete_note`, which asks the user to confirm (elicitation) and only deletes the caller's own notes. Ported from the template's `delete_note`, scoped by owner. |
+| `scripts/`, `docker-compose.yml`, `keycloak/`, `.env.example` | Local Keycloak, the token helper and the smoke test.                                                                                                                 |
 
 ### Why notes are keyed by `sub`, not `clientId`
 

@@ -21,9 +21,23 @@ function check(condition, message) {
   console.log(`ok    ${message}`);
 }
 
-async function connectAs(username) {
+// Pass an answer to make the client support elicitation: it gives that answer
+// to every question the server asks, standing in for the user. Such a client
+// pins protocol 2026-07-28. SDK clients default to the 2025 handshake, and over
+// HTTP a 2025-era client can never be asked: each request gets a fresh server,
+// so there is no connection to carry the question.
+async function connectAs(username, answer) {
   const token = await getToken(username);
-  const client = new Client({ name: 'smoke', version: '1.0.0' });
+  const client = new Client(
+    { name: 'smoke', version: '1.0.0' },
+    answer
+      ? {
+          capabilities: { elicitation: { form: {} } },
+          versionNegotiation: { mode: { pin: '2026-07-28' } },
+        }
+      : {}
+  );
+  if (answer) client.setRequestHandler('elicitation/create', async () => answer);
   await client.connect(
     new StreamableHTTPClientTransport(new URL(`${SERVER}/mcp`), {
       requestInit: { headers: { Authorization: `Bearer ${token}` } },
@@ -41,10 +55,7 @@ async function call(client, name, args = {}) {
 const metadata = await fetch(`${SERVER}/.well-known/oauth-protected-resource`).then((r) =>
   r.json()
 );
-check(
-  metadata.authorization_servers?.includes(ISSUER),
-  `metadata points at ${ISSUER}`
-);
+check(metadata.authorization_servers?.includes(ISSUER), `metadata points at ${ISSUER}`);
 
 // 2. No token: 401 with a challenge that tells the client where to sign in.
 const anonymous = await fetch(`${SERVER}/mcp`, {
@@ -101,5 +112,35 @@ check(!bobNotes.notes.some((n) => n.id === note.id), "bob's list does not includ
 const peek = await bob.callTool({ name: 'get_note', arguments: { id: note.id } });
 check(peek.isError === true, "bob cannot read alice's note by id");
 
-await Promise.all([alice.close(), bob.close()]);
+// 7. delete_note asks before deleting, over real HTTP with a real token.
+// Bob cannot delete Alice's note even if he says yes: it is not his.
+const bobSaysYes = await connectAs('bob', { action: 'accept', content: { decision: 'delete' } });
+const bobDelete = await bobSaysYes.callTool({ name: 'delete_note', arguments: { id: note.id } });
+check(bobDelete.isError === true, "bob cannot delete alice's note");
+
+// A client that cannot ask is told so, and nothing is deleted.
+const unasked = await call(alice, 'delete_note', { id: note.id });
+check(
+  unasked.deleted === false && /could not be asked/.test(unasked.reason),
+  'a client without elicitation is told the user could not be asked'
+);
+
+const aliceSaysNo = await connectAs('alice', { action: 'decline' });
+const declined = await call(aliceSaysNo, 'delete_note', { id: note.id });
+check(declined.deleted === false && /declined/.test(declined.reason), 'declining keeps the note');
+
+const aliceSaysYes = await connectAs('alice', {
+  action: 'accept',
+  content: { decision: 'delete' },
+});
+const confirmed = await call(aliceSaysYes, 'delete_note', { id: note.id });
+const afterDelete = await call(alice, 'list_notes');
+check(
+  confirmed.deleted === true && !afterDelete.notes.some((n) => n.id === note.id),
+  'confirming deletes the note'
+);
+
+await Promise.all(
+  [alice, bob, bobSaysYes, aliceSaysNo, aliceSaysYes].map((client) => client.close())
+);
 console.log('\nAll checks passed.');

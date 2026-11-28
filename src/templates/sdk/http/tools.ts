@@ -1,5 +1,17 @@
 export function getToolsTemplate(): string {
-  return `import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
+  return `import {
+  acceptedContent,
+  CLIENT_CAPABILITIES_META_KEY,
+  inputRequired,
+  inputResponse,
+} from '@modelcontextprotocol/server';
+import type {
+  CallToolResult,
+  ClientCapabilities,
+  InputRequiredResult,
+  McpServer,
+  ServerContext,
+} from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import * as notes from './notes-store.js';
 
@@ -148,6 +160,128 @@ export function registerTools(server: McpServer): void {
       }
     }
   );
+
+  server.registerTool(
+    'delete_note',
+    {
+      description:
+        'Permanently delete a note by its id. The user is asked to confirm ' +
+        'first, and nothing is deleted without their yes. Returns deleted: true ' +
+        'when the note is gone, or deleted: false with the reason - the user ' +
+        'kept it, dismissed the question, or this client cannot ask them.',
+      inputSchema: z.object({
+        id: z
+          .string()
+          .describe(
+            'Id of the note to delete, exactly as returned by list_notes or ' +
+              'create_note. Example: "note_0000000a".'
+          ),
+      }),
+      annotations: { destructiveHint: true },
+    },
+    async ({ id }, ctx): Promise<CallToolResult | InputRequiredResult> => {
+      const note = notes.get(id);
+      if (!note) {
+        return toolError(
+          \`No note has id "\${id}", so nothing was deleted. \` +
+            'Call list_notes to see the available notes and their ids.'
+        );
+      }
+
+      // Elicitation runs in two rounds. The first call has no answer yet, so
+      // the tool returns the question instead of a result. The client shows it
+      // to the user and calls the tool again with their answer attached.
+      const answer = inputResponse(ctx.mcpReq.inputResponses, CONFIRM_KEY);
+
+      if (answer.kind !== 'elicit') {
+        // Asking a client that cannot answer fails the whole call, so check
+        // first and say plainly why nothing happened.
+        if (!canAskUser(server, ctx)) {
+          return toolJson({
+            deleted: false,
+            id,
+            reason:
+              'The user could not be asked to confirm (this client or connection ' +
+              'does not support elicitation), so the note was not deleted. Ask ' +
+              'the user to delete it themselves.',
+          });
+        }
+
+        return inputRequired({
+          inputRequests: {
+            [CONFIRM_KEY]: inputRequired.elicit({
+              message: \`Delete the note "\${note.title}"? This cannot be undone.\`,
+              requestedSchema: CONFIRM_FORM,
+            }),
+          },
+        });
+      }
+
+      // The answer comes from the client, so validate it rather than trust it.
+      const decision = acceptedContent(ctx.mcpReq.inputResponses, CONFIRM_KEY, ConfirmAnswer);
+
+      if (decision?.decision !== 'delete') {
+        const reason =
+          answer.action === 'accept' && decision === undefined
+            ? 'The answer did not match the form, so the note was kept.'
+            : NOT_DELETED[answer.action];
+        return toolJson({ deleted: false, id, reason });
+      }
+
+      if (!notes.remove(id)) {
+        return toolError(\`Note "\${id}" was already deleted.\`);
+      }
+      return toolJson({ deleted: true, id });
+    }
+  );
+}
+
+const CONFIRM_KEY = 'confirm';
+
+// The form the user sees: one required choice. oneOf with const + title is the
+// spec's labelled single-select, so clients can show "Delete it" rather than
+// the raw value. Keep elicitation forms this small - they interrupt the user.
+const CONFIRM_FORM = {
+  type: 'object' as const,
+  properties: {
+    decision: {
+      type: 'string' as const,
+      title: 'Delete this note?',
+      oneOf: [
+        { const: 'delete', title: 'Delete it' },
+        { const: 'keep', title: 'Keep it' },
+      ],
+    },
+  },
+  required: ['decision'],
+};
+
+const ConfirmAnswer = z.object({ decision: z.enum(['delete', 'keep']) });
+
+// Each way of not saying yes gets its own reason, so the agent can report what
+// actually happened instead of a bare "not deleted".
+const NOT_DELETED = {
+  accept: 'The user chose to keep the note.',
+  decline: 'The user declined to delete the note.',
+  cancel: 'The user dismissed the question without answering, so the note was kept.',
+} as const;
+
+/**
+ * True when the client can show the user a form on this request.
+ *
+ * 2026-07-28 clients send their capabilities with every request; 2025-era
+ * clients declared them once, when they connected. Over HTTP a 2025-era client
+ * reads as unable to ask: each request gets a fresh server, so there is no
+ * connection to carry the question back.
+ */
+function canAskUser(server: McpServer, ctx: ServerContext): boolean {
+  const envelope = ctx.mcpReq.envelope as Record<string, unknown> | undefined;
+  const capabilities =
+    (envelope?.[CLIENT_CAPABILITIES_META_KEY] as ClientCapabilities | undefined) ??
+    server.server.getClientCapabilities();
+  const elicitation = capabilities?.elicitation;
+  // An empty elicitation capability means form mode, from before modes existed.
+  return elicitation !== undefined && (elicitation.form !== undefined || elicitation.url === undefined);
 }
 
 /** Wraps a payload as the JSON text result an agent reads. */
