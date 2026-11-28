@@ -58,9 +58,82 @@ Different providers may require additional configuration:
 
 - **Creating an "API" or "Resource Server"** - Some providers (like Auth0) only issue JWT access tokens when an audience/API is configured
 - **Configuring an `audience` parameter** - Clients may need to include this when requesting tokens
-- **Pre-registering OAuth clients** - If your provider doesn't support Dynamic Client Registration (DCR), clients must be manually registered
+- **Pre-registering OAuth clients** - If your provider doesn't support Dynamic Client Registration (DCR), or you turn it off, clients must be registered by hand. See [Pre-registered clients](#pre-registered-clients).
 
 Consult your provider's documentation to configure these settings.
+
+## How Clients Get a Client ID
+
+Before an MCP client can sign a user in, your provider has to know the client. There are two common ways in:
+
+- **Dynamic Client Registration (DCR).** The client registers itself with the provider the first time it connects, then signs in with the client ID it was issued. Nothing to set up per client, but the provider has to allow anonymous registration, and many organisations turn that off.
+- **Pre-registration.** You create the client in the provider yourself and give its client ID (and secret, if it has one) to whoever configures the MCP client. This is the only way in when DCR is off, and the usual way for production.
+
+**The server is the same either way.** It never sees how a client got its ID: it only validates the access token against `OAUTH_ISSUER_URL`. Everything in this section is provider and client configuration, and nothing in the generated code changes.
+
+## Pre-registered Clients
+
+### Public or confidential
+
+| Kind             | Authenticates with                          | Use it for                                                                  |
+| ---------------- | ------------------------------------------- | --------------------------------------------------------------------------- |
+| **Public**       | Client ID + PKCE                            | Desktop and CLI apps (VS Code, Cursor), which cannot keep a secret private. |
+| **Confidential** | Client ID + client secret + PKCE            | Clients that run on a server they control, such as a hosted agent.         |
+
+Both use the authorization code flow with PKCE, which MCP requires. A confidential client adds a secret on top, so a stolen code is useless without it. Never give a secret to a desktop app: anyone with the app can read it.
+
+### What the client needs
+
+Whoever configures the MCP client needs four things from you:
+
+| Setting       | Where it comes from                                                                                   |
+| ------------- | ----------------------------------------------------------------------------------------------------- |
+| Client ID     | The client you created in the provider.                                                               |
+| Client secret | Confidential clients only. Treat it like a password.                                                  |
+| Scope         | `mcp:tools` — what the server advertises in `/.well-known/oauth-protected-resource`.                  |
+| Redirect URI  | Set by the MCP client, not by you. Register it on the provider's client, or sign-in fails.            |
+
+### Redirect URIs
+
+The provider only sends the user back to redirect URIs registered on the client, so these have to match what the MCP client uses. Some common ones:
+
+| Client                          | Redirect URI                                                     |
+| ------------------------------- | ---------------------------------------------------------------- |
+| VS Code                         | `https://vscode.dev/redirect`, and loopback (`http://127.0.0.1:*`) |
+| Cursor                          | `cursor://anysphere.cursor-mcp/oauth/callback`                   |
+| CLI and desktop clients         | Loopback on a port they pick: `http://127.0.0.1:*`, `http://localhost:*` |
+
+Clients change these between versions, so check the client's own docs when sign-in fails with "invalid redirect URI". Wildcard ports for loopback are a provider feature (Keycloak supports them); some providers need each port listed.
+
+### The scope must match
+
+The generated server advertises `mcp:tools` (`scopesSupported` in `src/auth.ts`) but ships with `requiredScopes: []`, so by default it accepts any valid token from the issuer. To require the scope, set it in `src/auth.ts`:
+
+```ts
+export const authMiddleware = requireBearerAuth({
+  verifier: tokenVerifier,
+  requiredScopes: ['mcp:tools'],
+  resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(mcpServerUrl),
+});
+```
+
+Once it is required, three things have to line up, or every request gets a `403 insufficient_scope`:
+
+1. The provider defines a scope named `mcp:tools`.
+2. The pre-registered client is allowed to request it. In Keycloak, add it to the client's default client scopes.
+3. The provider writes it into the token's `scope` claim. In Keycloak, turn on "Include in token scope" for the client scope.
+
+### Trying it locally
+
+[`examples/notes-oauth-keycloak`](../examples/notes-oauth-keycloak) has both kinds of pre-registered client in its realm, plus a switch to turn DCR off:
+
+```bash
+npm run dcr -- off            # only pre-registered clients can sign in now
+npm run smoke:preregistered   # signs in with each kind and calls the server
+npm run dcr -- on
+```
+
+With DCR off, a client that can only register itself fails at sign-in, and one configured with a client ID connects. That is the quickest way to check how your own client behaves.
 
 ## Testing Your Setup
 

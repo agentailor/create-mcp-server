@@ -54,6 +54,9 @@ jobs:
       - name: Smoke test
         run: npm run smoke
 
+      - name: Smoke test (pre-registered clients, DCR off)
+        run: npm run smoke:preregistered
+
       - name: Logs on failure
         if: failure()
         run: |

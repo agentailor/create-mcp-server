@@ -11,7 +11,9 @@
     "test:watch": "vitest",
     "inspect": "mcp-inspector http://localhost:3000/mcp",
     "token": "node scripts/get-token.mjs",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "smoke:preregistered": "node scripts/smoke-preregistered.mjs",
+    "dcr": "node scripts/dcr.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.3.0",

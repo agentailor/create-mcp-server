@@ -26,6 +26,8 @@ npm run smoke
 
 `smoke` checks the whole chain: the server rejects missing and forged tokens with `401`, Alice's identity reaches the tools, Bob cannot see or delete Alice's notes, and `delete_note` only deletes after the user confirms. If it ends with `All checks passed.`, everything is wired up.
 
+To check the path for clients that bring their own client ID, run `npm run smoke:preregistered`. It turns Dynamic Client Registration off, signs in through both pre-registered clients with the authorization code flow (PKCE, plus the secret for the confidential one), and turns DCR back on when it finishes. See [Pre-registered clients](#pre-registered-clients).
+
 `docker compose down` throws Keycloak's state away. The next `up` imports the realm again from scratch.
 
 ## Demo accounts
@@ -77,6 +79,19 @@ The Inspector registers itself with Keycloak automatically (Dynamic Client Regis
 
 `mcp-server-client` is a public client, so Cursor needs no secret.
 
+**A client with a client ID and secret**
+
+For clients that are configured with credentials instead of registering themselves, use the confidential client:
+
+| Setting       | Value                                                                                |
+| ------------- | ------------------------------------------------------------------------------------ |
+| Client ID     | `mcp-confidential-client`                                                            |
+| Client secret | `mcp-confidential-secret` (dev only, committed on purpose)                           |
+| Scope         | `mcp:tools`                                                                          |
+| Redirect URI  | any loopback address, `http://127.0.0.1:<port>/...` or `http://localhost:<port>/...` |
+
+Where those go depends on the client; look for its OAuth or "client credentials" settings for the server.
+
 **curl**
 
 ```bash
@@ -92,17 +107,32 @@ curl -i -X POST http://localhost:3000/mcp \
 
 [`keycloak/mcp-realm-realm.json`](keycloak/mcp-realm-realm.json) is imported on startup. It holds the configuration that the blog guide walks through in the Keycloak console:
 
-| Item                       | Why it is there                                                                                                                                                                                                                       |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Realm `mcp-realm`          | Issuer is `http://localhost:8080/realms/mcp-realm`.                                                                                                                                                                                   |
-| Client scope `mcp:tools`   | A realm default scope with "Include in token scope" on. The server requires it (`requiredScopes` in `src/auth.ts`).                                                                                                                   |
-| Client `mcp-server-client` | Public client with PKCE, for clients that use a preset client ID (such as Cursor). Its redirect URIs cover VS Code, Cursor and loopback.                                                                                              |
-| Client `mcp-dev-cli`       | Allows the password grant only. `npm run token` and `npm run smoke` use it to get a token without a browser. **Never put this on a real deployment.**                                                                                 |
-| Trusted Hosts policy       | Lets clients register themselves (Dynamic Client Registration) from your machine. Includes `172.29.248.1`, the Docker network gateway; see the comment in `docker-compose.yml`.                                                       |
-| Users `alice`, `bob`       | Two users, so you can see that notes are kept per user. Both are given `default-roles-mcp-realm` explicitly, because users imported from a file get no roles otherwise.                                                               |
-| `offline_access` mapping   | Links the `offline_access` scope to the `offline_access` role. Self-registered clients (Inspector) have full scope disabled and ask for refresh tokens; without this link the token exchange fails with "Offline tokens not allowed". |
+| Item                             | Why it is there                                                                                                                                                                                                                       |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Realm `mcp-realm`                | Issuer is `http://localhost:8080/realms/mcp-realm`.                                                                                                                                                                                   |
+| Client scope `mcp:tools`         | A realm default scope with "Include in token scope" on. The server requires it (`requiredScopes` in `src/auth.ts`).                                                                                                                   |
+| Client `mcp-server-client`       | Public client with PKCE, for clients that use a preset client ID (such as Cursor). Its redirect URIs cover VS Code, Cursor and loopback.                                                                                              |
+| Client `mcp-confidential-client` | Confidential client (client ID + secret, PKCE), for clients that bring their own credentials. Loopback redirect URIs only. The secret is for local use only.                                                                          |
+| Client `mcp-dev-cli`             | Allows the password grant only. `npm run token` and `npm run smoke` use it to get a token without a browser. **Never put this on a real deployment.**                                                                                 |
+| Trusted Hosts policy             | Lets clients register themselves (Dynamic Client Registration) from your machine. Includes `172.29.248.1`, the Docker network gateway; see the comment in `docker-compose.yml`.                                                       |
+| Users `alice`, `bob`             | Two users, so you can see that notes are kept per user. Both are given `default-roles-mcp-realm` explicitly, because users imported from a file get no roles otherwise.                                                               |
+| `offline_access` mapping         | Links the `offline_access` scope to the `offline_access` role. Self-registered clients (Inspector) have full scope disabled and ask for refresh tokens; without this link the token exchange fails with "Offline tokens not allowed". |
 
 The file name has to be `<realm>-realm.json`, or Keycloak refuses to import it.
+
+## Pre-registered clients
+
+Clients get a client ID one of two ways: they register themselves (Dynamic Client Registration), or you create the client in Keycloak and hand its ID to whoever configures them. The realm supports both, and you can switch DCR off to check that a client works without it:
+
+```bash
+npm run dcr -- off     # Keycloak now refuses self-registration with 403
+npm run dcr            # prints whether DCR is on or off
+npm run dcr -- on      # restores the Trusted Hosts list from the realm file
+```
+
+With DCR off, the Inspector and other clients that can only register themselves fail at sign-in, while VS Code, Cursor, or a client configured with `mcp-confidential-client` still connect. Clients that registered before you switched keep working. `docker compose down` also resets it.
+
+The server needs no change for any of this: it validates the token's issuer and scope, not how the client got its ID. The [OAuth setup guide](../../docs/oauth-setup.md#pre-registered-clients) covers the same setup for other providers.
 
 ## What changed after scaffolding
 
@@ -121,7 +151,7 @@ Each change made after that is marked in the code with an `// example:` comment:
 | `src/notes-store.ts`                                          | Each function takes an `owner`, and notes are partitioned by it.                                                                                                     |
 | `src/tools.ts`, `src/resources.ts`                            | Pass the caller's owner into the store. Adds a `whoami` tool.                                                                                                        |
 | `src/tools.ts`, `src/notes-store.ts`, `src/server.test.ts`    | Adds `delete_note`, which asks the user to confirm (elicitation) and only deletes the caller's own notes. Ported from the template's `delete_note`, scoped by owner. |
-| `scripts/`, `docker-compose.yml`, `keycloak/`, `.env.example` | Local Keycloak, the token helper and the smoke test.                                                                                                                 |
+| `scripts/`, `docker-compose.yml`, `keycloak/`, `.env.example` | Local Keycloak, the token helper, the smoke tests, and the DCR switch (`scripts/dcr.mjs`).                                                                           |
 
 ### Why notes are keyed by `sub`, not `clientId`
 
