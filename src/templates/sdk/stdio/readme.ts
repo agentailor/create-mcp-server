@@ -108,6 +108,13 @@ well. Notes are held in memory, so they last until the process restarts.
   - \`body\`: Plain text
   - \`tags\` (optional): Tags used to filter in \`list_notes\`
 
+- **delete_note** - Delete a note, after asking the user to confirm.
+  - \`id\`: Note id as returned by \`list_notes\` or \`create_note\`
+
+  Uses elicitation: the client shows the user a Delete it / Keep it choice
+  before anything happens. Declining, dismissing, or a client that cannot ask
+  all return \`deleted: false\` with the reason, never a silent success.
+
 ### Resources
 
 - **notes://{id}** - A single note as JSON. Listing the resource enumerates

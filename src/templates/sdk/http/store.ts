@@ -97,6 +97,11 @@ export function create(input: { title: string; body: string; tags?: string[] }):
   return note;
 }
 
+/** Deletes a note. Returns false when no note had that id. */
+export function remove(id: string): boolean {
+  return notes.delete(id);
+}
+
 /** Test helper: replaces all notes. Not part of the tool surface. */
 export function seedForTests(seed: Note[]): void {
   notes.clear();

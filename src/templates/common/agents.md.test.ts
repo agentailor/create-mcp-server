@@ -19,6 +19,7 @@ describe('getAgentsMdTemplate', () => {
       expect(template).not.toContain('list_notes');
       expect(template).not.toContain('get_note');
       expect(template).not.toContain('create_note');
+      expect(template).not.toContain('delete_note');
       expect(template).not.toContain('summarize-notes');
     }
   });
@@ -50,6 +51,25 @@ describe('getAgentsMdTemplate', () => {
       expect(template).toContain('say so and say how to continue');
       expect(template).toContain('isError');
       expect(template).toContain('Document every parameter');
+    });
+
+    it('should cover elicitation for every transport', () => {
+      for (const options of [sdkHttp, sdkStdio]) {
+        const template = getAgentsMdTemplate(projectName, options);
+        expect(template).toContain('## Asking the user before acting');
+        expect(template).toContain('inputRequired');
+        expect(template).toContain('Check the capability first');
+        // The spec forbids eliciting credentials; the rule must survive edits.
+        expect(template).toContain('collect passwords, API keys, tokens or other secrets');
+      }
+    });
+
+    // Only HTTP serves 2025-era clients without a connection to carry the
+    // question, so only HTTP should warn about it.
+    it('should explain the HTTP-only 2025 limitation only for HTTP', () => {
+      const marker = 'no connection left to carry the question';
+      expect(getAgentsMdTemplate(projectName, sdkHttp)).toContain(marker);
+      expect(getAgentsMdTemplate(projectName, sdkStdio)).not.toContain(marker);
     });
 
     it('should say how to organize tools as they grow', () => {

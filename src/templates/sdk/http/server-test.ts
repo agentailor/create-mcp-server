@@ -2,7 +2,7 @@ export function getServerTestTemplate(): string {
   return `import { describe, it, expect, beforeEach } from 'vitest';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { Client } from '@modelcontextprotocol/client';
-import type { CallToolResult } from '@modelcontextprotocol/server';
+import type { CallToolResult, ElicitResult } from '@modelcontextprotocol/server';
 import { getServer } from './server.js';
 import * as notes from './notes-store.js';
 
@@ -16,9 +16,20 @@ import * as notes from './notes-store.js';
 // the surface an agent reads, and a tool can be internally correct while still
 // returning something misleading.
 
-async function connect(): Promise<Client> {
+/**
+ * Connects a client. Pass an answer to make it a client that supports
+ * elicitation: it answers every question the server asks with that result,
+ * standing in for the user.
+ */
+async function connect(answer?: ElicitResult): Promise<Client> {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: 'test', version: '1.0.0' });
+  const client = new Client(
+    { name: 'test', version: '1.0.0' },
+    { capabilities: answer ? { elicitation: { form: {} } } : {} }
+  );
+  if (answer) {
+    client.setRequestHandler('elicitation/create', async () => answer);
+  }
   await Promise.all([getServer().connect(serverTransport), client.connect(clientTransport)]);
   return client;
 }
@@ -169,6 +180,51 @@ describe('server', () => {
 
     const read = await client.readResource({ uri });
     expect(JSON.parse(read.contents[0].text as string).title).toBe('Ship v2');
+  });
+
+  it('deletes only when the user says yes', async () => {
+    // Every way of not saying yes must leave the note in place and say why.
+    // A bare success here would let the agent tell the user it deleted
+    // something it did not.
+    const answers: Array<[ElicitResult, boolean]> = [
+      [{ action: 'accept', content: { decision: 'delete' } }, true],
+      [{ action: 'accept', content: { decision: 'keep' } }, false],
+      [{ action: 'decline' }, false],
+      [{ action: 'cancel' }, false],
+    ];
+
+    for (const [answer, deleted] of answers) {
+      const asking = await connect(answer);
+      const note = notes.create({ title: 'Ship v2', body: '' });
+
+      const result = payload(
+        (await asking.callTool({
+          name: 'delete_note',
+          arguments: { id: note.id },
+        })) as CallToolResult
+      );
+
+      expect(result.deleted, answer.action).toBe(deleted);
+      expect(notes.get(note.id) === undefined).toBe(deleted);
+      if (!deleted) expect(result.reason).toBeTruthy();
+    }
+  });
+
+  it('says so when the client cannot ask the user', async () => {
+    // Asking a client without the elicitation capability fails the call, so
+    // the tool has to notice first and explain, rather than error or guess.
+    const note = notes.create({ title: 'Ship v2', body: '' });
+
+    const result = payload(
+      (await client.callTool({
+        name: 'delete_note',
+        arguments: { id: note.id },
+      })) as CallToolResult
+    );
+
+    expect(result.deleted).toBe(false);
+    expect(result.reason).toContain('could not be asked');
+    expect(notes.get(note.id)).toBeDefined();
   });
 });
 `;

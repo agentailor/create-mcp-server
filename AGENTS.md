@@ -124,7 +124,7 @@ Every generated project ships a working test setup. Two layers, from
 - **`notes-store.test.ts`** exercises the store with no MCP involved — fast, no transport.
 - **`server.test.ts`** drives a real `Client` over `InMemoryTransport.createLinkedPair()` and asserts on the **parsed tool payload**, which is the surface an agent actually reads. A tool can be internally correct and still return something misleading.
 
-**Keep the emitted suite small and exemplary.** It is a template people copy, so its size sets an expectation. Every test must pin something a tool's *description* promises and nothing else checks — truncation signalled, errors actionable, an unknown filter distinguishable from an empty result. Do not add tests that exercise the example's own data structures: a test that a `Map` stores things teaches nothing about tool design and inflates what a reader thinks is required. Nine tests is the current budget, and adding one should mean retiring one.
+**Keep the emitted suite small and exemplary.** It is a template people copy, so its size sets an expectation. Every test must pin something a tool's *description* promises and nothing else checks — truncation signalled, errors actionable, an unknown filter distinguishable from an empty result. Do not add tests that exercise the example's own data structures: a test that a `Map` stores things teaches nothing about tool design and inflates what a reader thinks is required. Eleven tests is the current budget, and adding one should mean retiring one. It went from nine to eleven for `delete_note`: its two tests pin the elicitation outcomes (only an explicit yes deletes; a client that cannot ask is told so), which nothing else checks.
 
 Notes for editing these:
 
@@ -132,6 +132,16 @@ Notes for editing these:
 - **`tsconfig.json` excludes `src/**/*.test.ts`.** Without it the tests compile into `dist/` and ship in the Docker production image. `getTsconfigTemplate()` always emits the exclusion.
 - **The emitted test code avoids template literals entirely**, using string concatenation instead. Nesting a template literal inside the template literal that generates it needs `\\\`` and `\\\${`, and getting that wrong emits a stray backslash that fails to parse. A test asserts no escaped template-literal syntax reaches the output.
 - **`@modelcontextprotocol/client` must track `@modelcontextprotocol/server`'s major.** Both are in `TEMPLATE_PACKAGES`, but the update script cannot enforce the pairing — check it whenever a major is flagged.
+
+## Elicitation (`delete_note`)
+
+`delete_note` asks the user to confirm before deleting. It is the template's only use of elicitation, and the behaviour below was checked against SDK 2.4 over in-memory, HTTP and stdio transports.
+
+- **It uses the 2026-07-28 input-required return**, not the deprecated `ctx.mcpReq.elicitInput`. The handler returns `inputRequired({ inputRequests: { confirm: inputRequired.elicit(...) } })`; the client asks the user and re-calls the tool with the answer in `ctx.mcpReq.inputResponses`. The SDK's legacy shim (`inputRequired.legacyShim`, on by default) turns the same return into a 2025 `elicitation/create` request on connections that can carry one — stdio and the in-memory test transport.
+- **2025-era clients over HTTP can never be asked.** `createMcpHandler`'s `legacy: 'stateless'` builds a fresh server per request, so the shim has no connection to send on. `getClientCapabilities()` returns `undefined` there, and the tool reports that the user could not be asked.
+- **The capability check is required.** On a 2026 request, returning `inputRequired` to a client without `elicitation` is a `-32021` protocol error, not a tool result. `canAskUser()` reads the request's `_meta` envelope first (`ctx.mcpReq.envelope[CLIENT_CAPABILITIES_META_KEY]`), then falls back to `server.server.getClientCapabilities()`. Both are needed: on stdio a 2026 client never sends `initialize`, so the long-lived server has no connection-level capabilities and only the envelope says the client can elicit. (On HTTP `getClientCapabilities()` happens to reflect the envelope, because the server is fresh per request; don't rely on that.)
+- **Every non-yes outcome is `deleted: false` with a reason**, not `isError`: declining is a valid answer, not a failure. Accept-with-keep, decline, cancel and an answer that fails validation each get their own reason.
+- **The choice field is `oneOf` with `const` + `title`**, the spec's labelled single-select. It is written as a wire-ready JSON Schema, because zod's `z.enum` converts to a bare `enum` with no labels. The answer is validated separately with `acceptedContent(..., ConfirmAnswer)`.
 
 ## Generated AGENTS.md
 
@@ -339,7 +349,8 @@ Features:
 - Express.js via `createMcpExpressApp` + `toNodeHandler`
 - Single `app.all('/mcp', ...)` route — the handler owns method dispatch
 - Serves protocol `2026-07-28`; 2025-era clients handled via the default `legacy: 'stateless'`
-- The notes example: `list_notes` / `get_note` / `create_note`, a `notes://{id}` resource template, and a `summarize-notes` prompt
+- The notes example: `list_notes` / `get_note` / `create_note` / `delete_note`, a `notes://{id}` resource template, and a `summarize-notes` prompt
+- `delete_note` is the elicitation example — see [Elicitation](#elicitation-delete_note)
 - Health check at `GET /health`
 - Environment variable support for PORT and ALLOWED_HOSTS
 - **Optional OAuth authentication** (`withOAuth`, `auth.ts`)

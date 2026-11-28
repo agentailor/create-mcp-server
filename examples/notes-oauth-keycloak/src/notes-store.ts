@@ -112,6 +112,12 @@ export function create(
   return note;
 }
 
+// example: added, for delete_note. Only the owner's own notes can be removed.
+/** Deletes one of the owner's notes. Returns false when they had no note with that id. */
+export function remove(owner: string, id: string): boolean {
+  return notesOf(owner).delete(id);
+}
+
 /** Test helper: clears every owner's notes, then seeds one owner. */
 export function seedForTests(seed: Note[], owner = 'local'): void {
   notesByOwner.clear();

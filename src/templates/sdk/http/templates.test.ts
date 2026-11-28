@@ -61,6 +61,39 @@ describe('sdk/http templates', () => {
       expect(template).toContain("'list_notes'");
       expect(template).toContain("'get_note'");
       expect(template).toContain("'create_note'");
+      expect(template).toContain("'delete_note'");
+    });
+
+    // delete_note is the elicitation example. These pin the parts that are
+    // easy to lose in an edit and fail quietly when they go.
+    describe('delete_note elicitation', () => {
+      it('asks with the 2026-07-28 input-required return, not a mid-call request', () => {
+        const template = getToolsTemplate();
+        expect(template).toContain('inputRequired({');
+        expect(template).toContain('inputRequired.elicit(');
+        expect(template).not.toContain('elicitInput');
+      });
+
+      it('checks the client capability before asking', () => {
+        // Without it, a client that cannot elicit gets a protocol error.
+        const template = getToolsTemplate();
+        expect(template).toContain('CLIENT_CAPABILITIES_META_KEY');
+        expect(template).toContain('getClientCapabilities()');
+      });
+
+      it('validates the answer and reports every way of not saying yes', () => {
+        const template = getToolsTemplate();
+        expect(template).toContain('acceptedContent(ctx.mcpReq.inputResponses');
+        for (const action of ['accept:', 'decline:', 'cancel:']) {
+          expect(template).toContain(action);
+        }
+      });
+
+      it('uses a labelled single-select choice', () => {
+        const template = getToolsTemplate();
+        expect(template).toContain("{ const: 'delete', title: 'Delete it' }");
+        expect(template).toContain("{ const: 'keep', title: 'Keep it' }");
+      });
     });
 
     // Most MCP clients prepend the server name, so a hardcoded prefix would
