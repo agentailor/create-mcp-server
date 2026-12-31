@@ -96,6 +96,25 @@ describe('sdk/http templates', () => {
       });
     });
 
+    // Tools with effects get called twice. The emitted suite checks the
+    // behaviour; these pin the hints, which nothing there reads.
+    describe('safe to repeat', () => {
+      it('points out a likely duplicate instead of saving or blocking it', () => {
+        const template = getToolsTemplate();
+        expect(template).toContain("status: 'possible_duplicate'");
+        expect(template).toContain('confirm_repeat');
+      });
+
+      it('annotates every tool, since unannotated reads as destructive', () => {
+        const template = getToolsTemplate();
+        const count = (text: string) => template.split(text).length - 1;
+        expect(count('annotations: {')).toBe(count('server.registerTool('));
+        expect(count('readOnlyHint: true')).toBe(2);
+        expect(template).toContain('{ destructiveHint: false, idempotentHint: false }');
+        expect(template).toContain('{ destructiveHint: true, idempotentHint: true }');
+      });
+    });
+
     // Most MCP clients prepend the server name, so a hardcoded prefix would
     // surface as "my-server_notes_list".
     it('should not hardcode a server namespace into tool names', () => {
@@ -342,7 +361,6 @@ describe('sdk/http templates', () => {
     it('should pin the store invariants the tools depend on', () => {
       const template = getStoreTestTemplate();
       expect(template).toContain('reports the full match count');
-      expect(template).toContain('distinguishes an unknown tag from a tag with no notes');
       expect(template).toContain('seedForTests');
     });
 
@@ -366,6 +384,7 @@ describe('sdk/http templates', () => {
       expect(template).toContain('does not claim truncation when everything fits');
       expect(template).toContain('distinguishes an unknown tag from a tag with no notes');
       expect(template).toContain('documents every tool and every parameter');
+      expect(template).toContain('is safe to repeat a create or a delete');
     });
 
     // Emitted code with a stray backslash-backtick fails to parse, and the

@@ -24,7 +24,7 @@ Then, in a second terminal:
 npm run smoke
 ```
 
-`smoke` checks the whole chain: the server rejects missing and forged tokens with `401`, Alice's identity reaches the tools, Bob cannot see or delete Alice's notes, and `delete_note` only deletes after the user confirms. If it ends with `All checks passed.`, everything is wired up.
+`smoke` checks the whole chain: the server rejects missing and forged tokens with `401`, Alice's identity reaches the tools, Bob cannot see or delete Alice's notes, `delete_note` only deletes after the user confirms, and repeated calls do not act twice. If it ends with `All checks passed.`, everything is wired up.
 
 To check the path for clients that bring their own client ID, run `npm run smoke:preregistered`. It turns Dynamic Client Registration off, signs in through both pre-registered clients with the authorization code flow (PKCE, plus the secret for the confidential one), and turns DCR back on when it finishes. See [Pre-registered clients](#pre-registered-clients).
 
@@ -45,6 +45,8 @@ The Keycloak admin console is at http://localhost:8080/admin. All of these exist
 The server lives at `http://localhost:3000/mcp`. When you connect, the client finds Keycloak through the server's `401` response, opens a browser so you can sign in as `alice` or `bob`, and then calls the tools with that token. Ask it to run `whoami` to confirm who you are signed in as.
 
 Ask it to delete a note to see elicitation: `delete_note` pauses and the client asks you to choose **Delete it** or **Keep it** before anything is removed. A client that does not support elicitation is told the user could not be asked, and the note stays.
+
+Calling a tool twice is safe. Saving an identical note within five minutes returns `possible_duplicate` with the earlier note, and a second copy needs `confirm_repeat: true`. Deleting a note that is already gone returns `deleted: true`. Both checks only look at your own notes.
 
 **MCP Inspector**
 
@@ -151,6 +153,7 @@ Each change made after that is marked in the code with an `// example:` comment:
 | `src/notes-store.ts`                                          | Each function takes an `owner`, and notes are partitioned by it.                                                                                                     |
 | `src/tools.ts`, `src/resources.ts`                            | Pass the caller's owner into the store. Adds a `whoami` tool.                                                                                                        |
 | `src/tools.ts`, `src/notes-store.ts`, `src/server.test.ts`    | Adds `delete_note`, which asks the user to confirm (elicitation) and only deletes the caller's own notes. Ported from the template's `delete_note`, scoped by owner. |
+| `src/tools.ts`, `src/notes-store.ts`, `src/*.test.ts`, `AGENTS.md` | Makes `create_note` and `delete_note` safe to repeat and adds tool annotations. Ported from the template; recent duplicates and deleted ids are tracked per owner. |
 | `scripts/`, `docker-compose.yml`, `keycloak/`, `.env.example` | Local Keycloak, the token helper, the smoke tests, and the DCR switch (`scripts/dcr.mjs`).                                                                           |
 
 ### Why notes are keyed by `sub`, not `clientId`

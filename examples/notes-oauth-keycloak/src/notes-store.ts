@@ -36,6 +36,9 @@ export class UnknownTagError extends Error {
 
 export const MAX_TITLE_LENGTH = 120;
 
+/** How long an identical note counts as a likely repeat rather than a new one. */
+export const DUPLICATE_WINDOW_MS = 5 * 60 * 1000;
+
 const notesByOwner = new Map<string, Map<string, Note>>();
 
 function notesOf(owner: string): Map<string, Note> {
@@ -45,6 +48,19 @@ function notesOf(owner: string): Map<string, Note> {
     notesByOwner.set(owner, notes);
   }
   return notes;
+}
+
+// example: deleted ids are kept per owner too. Asking about someone else's
+// deleted note must read as "no such note", not "already deleted".
+const deletedIdsByOwner = new Map<string, Set<string>>();
+
+function deletedIdsOf(owner: string): Set<string> {
+  let ids = deletedIdsByOwner.get(owner);
+  if (!ids) {
+    ids = new Set();
+    deletedIdsByOwner.set(owner, ids);
+  }
+  return ids;
 }
 
 let counter = 0;
@@ -87,6 +103,36 @@ export function get(owner: string, id: string): Note | undefined {
   return notesOf(owner).get(id);
 }
 
+// example: added, for create_note. Same as the template, scoped to the owner.
+/**
+ * The newest note with the same content saved within the last few minutes.
+ *
+ * Tags are compared in any order. Older matches are ignored: the same note a
+ * day later is more likely to be meant.
+ */
+export function findRecentDuplicate(
+  owner: string,
+  input: { title: string; body: string; tags?: string[] }
+): Note | undefined {
+  const title = input.title.trim();
+  const tags = tagKey(input.tags ?? []);
+  const since = Date.now() - DUPLICATE_WINDOW_MS;
+
+  return [...notesOf(owner).values()]
+    .reverse()
+    .find(
+      (note) =>
+        note.title === title &&
+        note.body === input.body &&
+        tagKey(note.tags) === tags &&
+        Date.parse(note.createdAt) >= since
+    );
+}
+
+function tagKey(tags: string[]): string {
+  return JSON.stringify([...tags].sort());
+}
+
 export function create(
   owner: string,
   input: { title: string; body: string; tags?: string[] }
@@ -115,12 +161,21 @@ export function create(
 // example: added, for delete_note. Only the owner's own notes can be removed.
 /** Deletes one of the owner's notes. Returns false when they had no note with that id. */
 export function remove(owner: string, id: string): boolean {
-  return notesOf(owner).delete(id);
+  const removed = notesOf(owner).delete(id);
+  if (removed) deletedIdsOf(owner).add(id);
+  return removed;
+}
+
+// example: added, for a repeated delete_note.
+/** True when the owner had a note with this id and it has been deleted. */
+export function wasDeleted(owner: string, id: string): boolean {
+  return deletedIdsOf(owner).has(id);
 }
 
 /** Test helper: clears every owner's notes, then seeds one owner. */
 export function seedForTests(seed: Note[], owner = 'local'): void {
   notesByOwner.clear();
+  deletedIdsByOwner.clear();
   counter = 0;
   for (const note of seed) notesOf(owner).set(note.id, note);
 }

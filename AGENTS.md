@@ -124,7 +124,7 @@ Every generated project ships a working test setup. Two layers, from
 - **`notes-store.test.ts`** exercises the store with no MCP involved — fast, no transport.
 - **`server.test.ts`** drives a real `Client` over `InMemoryTransport.createLinkedPair()` and asserts on the **parsed tool payload**, which is the surface an agent actually reads. A tool can be internally correct and still return something misleading.
 
-**Keep the emitted suite small and exemplary.** It is a template people copy, so its size sets an expectation. Every test must pin something a tool's *description* promises and nothing else checks — truncation signalled, errors actionable, an unknown filter distinguishable from an empty result. Do not add tests that exercise the example's own data structures: a test that a `Map` stores things teaches nothing about tool design and inflates what a reader thinks is required. Eleven tests is the current budget, and adding one should mean retiring one. It went from nine to eleven for `delete_note`: its two tests pin the elicitation outcomes (only an explicit yes deletes; a client that cannot ask is told so), which nothing else checks.
+**Keep the emitted suite small and exemplary.** It is a template people copy, so its size sets an expectation. Every test must pin something a tool's *description* promises and nothing else checks — truncation signalled, errors actionable, an unknown filter distinguishable from an empty result. Do not add tests that exercise the example's own data structures: a test that a `Map` stores things teaches nothing about tool design and inflates what a reader thinks is required. Eleven tests is the current budget, and adding one should mean retiring one. It went from nine to eleven for `delete_note`: its two tests pin the elicitation outcomes (only an explicit yes deletes; a client that cannot ask is told so), which nothing else checks. The safe-to-repeat test replaced the store's unknown-tag test, which `server.test.ts` already covered.
 
 Notes for editing these:
 
@@ -142,6 +142,17 @@ Notes for editing these:
 - **The capability check is required.** On a 2026 request, returning `inputRequired` to a client without `elicitation` is a `-32021` protocol error, not a tool result. `canAskUser()` reads the request's `_meta` envelope first (`ctx.mcpReq.envelope[CLIENT_CAPABILITIES_META_KEY]`), then falls back to `server.server.getClientCapabilities()`. Both are needed: on stdio a 2026 client never sends `initialize`, so the long-lived server has no connection-level capabilities and only the envelope says the client can elicit. (On HTTP `getClientCapabilities()` happens to reflect the envelope, because the server is fresh per request; don't rely on that.)
 - **Every non-yes outcome is `deleted: false` with a reason**, not `isError`: declining is a valid answer, not a failure. Accept-with-keep, decline, cancel and an answer that fails validation each get their own reason.
 - **The choice field is `oneOf` with `const` + `title`**, the spec's labelled single-select. It is written as a wire-ready JSON Schema, because zod's `z.enum` converts to a bare `enum` with no labels. The answer is validated separately with `acceptedContent(..., ConfirmAnswer)`.
+
+## Safe to repeat (`create_note`, `delete_note`)
+
+The template follows the tool-design skill's "Tools With Effects" rule: calling a tool twice must be harmless.
+
+- **There is no replay guard, on purpose.** An MCP server does not see the client's tool call id unless the client sends it, so every repeat is treated as a second call by the agent, and the reply has to settle it. Do not add an idempotency-key parameter: the model would fill it in, and would invent a new key or reuse an old one.
+- **`create_note` returns a `status`.** `created` carries the note; `possible_duplicate` means an identical note (title, body, tags in any order) was saved within `DUPLICATE_WINDOW_MS`, so nothing new was saved and `earlier` holds the first one. `confirm_repeat: true` saves a second copy. It prevents a mistake; it is not a permission.
+- **A repeated `delete_note` returns `deleted: true`**, without asking the user again. The store remembers deleted ids (`wasDeleted`) so this can be told apart from an id that never existed, which stays an `isError`.
+- **There is no `unknown` status**, because an in-memory store cannot time out. The generated `AGENTS.md` covers it for real backends.
+- **Every tool sets `annotations`.** MCP treats an unannotated tool as potentially destructive, reads included. A test checks that the counts match.
+- **The Keycloak example scopes both checks by owner.** Otherwise a duplicate or "already deleted" reply would reveal another user's notes. Its smoke test checks this.
 
 ## Generated AGENTS.md
 
@@ -179,7 +190,7 @@ locations, the same way `AGENTS.md` replaced `CLAUDE.md`. Agents that only look
 in `.claude/` today are expected to follow. The directory is a single constant,
 `SKILLS_DIR` in `src/skills.ts`, so moving it again is a one-line change.
 
-**It is vendored, not fetched.** The four markdown files live in
+**It is vendored, not fetched.** The markdown files live in
 `src/assets/skills/tool-design/` and are copied verbatim into the project by
 `src/skills.ts`. That keeps scaffolding offline and instant, and means a given
 version of this CLI always emits a known version of the skill rather than
@@ -199,7 +210,7 @@ Two mechanics to know:
   `.gitattributes` marks `src/assets/**` as binary (`-text`) so checkout does not
   rewrite line endings, and `.prettierignore` excludes `src/assets/` so
   `format:check` does not try to reformat someone else's markdown. Both are
-  required: without the second, CI fails on four files it should never touch. A
+  required: without the second, CI fails on files it should never touch. A
   test asserts the frontmatter survives.
 
 ### Refreshing the vendored skill

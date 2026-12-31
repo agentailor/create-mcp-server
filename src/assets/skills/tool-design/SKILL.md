@@ -1,6 +1,8 @@
 ---
 name: tool-design
-description: Design and verify tools that AI agents can actually use — for any framework or language (MCP servers, LangChain/LangGraph, function-calling, raw JSON schema; TypeScript, Python, or otherwise). Use when writing a new tool for an agent, reviewing or fixing an existing tool definition, deciding how to split capabilities into tools, writing tests or evals for a tool, checking that a tool's output matches what its description promised, or debugging why an agent misuses, mis-selects, misreads the output of, or floods its context with a tool. Applies equally to standalone tools and MCP-server tools — a tool is a tool.
+description: Design and verify tools that AI agents can actually use — for any framework or language (MCP servers, LangChain/LangGraph, function-calling, raw JSON schema; TypeScript, Python, or otherwise). Use when writing a new tool for an agent, reviewing or fixing an existing tool definition, deciding how to split capabilities into tools, writing tests or evals for a tool, checking that a tool's output matches what its description promised, or debugging why an agent misuses, mis-selects, misreads the output of, or floods its context with a tool, or why a tool that sends, pays or writes did it twice. Applies equally to standalone tools and MCP-server tools — a tool is a tool.
+metadata:
+  version: "1.1.0"
 ---
 
 # Tool Design
@@ -56,6 +58,15 @@ Every token in a tool response is a token unavailable for reasoning. Give collec
 
 The tool's name, description, and parameter docs **are prompt engineering** — every word shapes how the agent uses the tool. Be explicit about when to use it, required vs optional parameters, and the shape of the output. Refine this text iteratively against real agent behavior: unclear wording is the most common reason an agent mis-selects or mis-calls a tool.
 
+## Tools With Effects
+
+A tool that sends, pays, deletes or notifies has one more requirement: **calling it twice must be harmless.** It will be called twice, in two different ways:
+
+- **The runtime replays the call** after a retry or a crash. Guard against it inside the tool: claim a key built from the run id and tool call id *before* the effect, and return the first result on a repeat. The key comes from the runtime, never from the model. An audit log written afterwards is not a guard.
+- **The agent calls again** because the first reply was unclear. That call has a new id, so the guard misses it, and only the reply can stop it. Keep `failed` (nothing happened, fix it and call again) apart from `unknown` (it may have happened: don't call again, here is how to check). A timeout is `unknown`, not an error.
+
+Read-only tools need none of this. See [references/effects.md](references/effects.md) for the guard by type of effect, likely duplicates, and a worked `send_message`.
+
 ## Validation Checklist
 
 When writing or reviewing a tool, confirm:
@@ -67,6 +78,7 @@ When writing or reviewing a tool, confirm:
 - [ ] **Contextual** — returns human-readable info and metadata, not just IDs; verbosity is configurable when responses can be large.
 - [ ] **Efficient** — default limits, pagination/filters, truncation messages that guide the next query; guards against responses that would blow the context window.
 - [ ] **Helpful on failure** — errors explain what went wrong and what to do next, with an example; no cryptic codes.
+- [ ] **Safe to repeat** (tools with effects) — a replayed call acts once and returns the first result; an unknown outcome is reported as unknown, with what to do instead of calling again.
 - [ ] **Tested** — the checklist items above that are mechanically checkable have deterministic tests (unit at minimum, integration where real I/O decides correctness); the behaviors only a model can exercise have evals (or are knowingly deferred).
 
 ## Testing
@@ -97,6 +109,7 @@ Two layers, split on whether a model is in the loop, and neither subsumes the ot
 - **Returning IDs instead of context** — forces an extra lookup call and wastes tokens. Return what the agent can reason about.
 - **Unbounded responses** — no limit, no pagination; one call floods the context window. Cap and paginate by default.
 - **Cryptic errors** (`ERR_INVALID_DATE`, `TOO_MANY_RESULTS`) — the agent can't self-correct. Say what happened and what to try next.
+- **A timeout reported as an error** — the message may have gone out, and the agent reads "error" as "try again". Return `unknown` and say how to check.
 - **Framework tunnel vision** — assuming these ideas only apply to MCP, or only to your language. They apply to every tool surface; see [references/examples.md](references/examples.md).
 - **An unverified contract** — the description promises one thing, the implementation returns another, and nothing notices. Unit-test the checklist items that are mechanically checkable; eval the ones that aren't.
 
@@ -104,4 +117,5 @@ Two layers, split on whether a model is in the loop, and neither subsumes the ot
 
 - [references/principles.md](references/principles.md) — the five principles in depth, each illustrated with a neutral `name`/`description`/`parameters`/`returns` schema shape (no framework assumed).
 - [references/examples.md](references/examples.md) — the same tool proven across surfaces and languages: one tool in TypeScript (Zod) and Python (Pydantic) side by side, one standalone (non-MCP) tool, and one real MCP-server tool annotated principle by principle.
-- [references/testing.md](references/testing.md) — verifying the contract: which checklist items are mechanically testable and what each assertion looks like, a worked truncation bug (found in real shipped code) with the test that catches it, and what evals catch that no deterministic test can.
+- [references/effects.md](references/effects.md) — tools that send, pay, delete or notify: replays versus second calls, where to put the guard, how to report an unknown outcome, and a worked `send_message`.
+- [references/testing.md](references/testing.md) — verifying the contract: which checklist items are mechanically testable and what each assertion looks like, a worked truncation bug (found in real shipped code) with the test that catches it, two tests for tools with effects, and what evals catch that no deterministic test can.

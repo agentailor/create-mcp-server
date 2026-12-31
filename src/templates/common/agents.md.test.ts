@@ -51,6 +51,7 @@ describe('getAgentsMdTemplate', () => {
       expect(template).toContain('say so and say how to continue');
       expect(template).toContain('isError');
       expect(template).toContain('Document every parameter');
+      expect(template).toContain('Make anything that acts safe to repeat');
     });
 
     it('should cover elicitation for every transport', () => {
