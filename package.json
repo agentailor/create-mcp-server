@@ -39,18 +39,18 @@
     "node": ">=22.12"
   },
   "dependencies": {
-    "commander": "^15.0.0",
+    "commander": "^15.1.0",
     "prompts": "^2.4.2"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/node": "^20.0.0",
+    "@types/node": "^22.20.8",
     "@types/prompts": "^2.4.9",
-    "eslint": "^10.5.0",
-    "eslint-config-prettier": "^10.1.8",
-    "prettier": "^3.8.4",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.3.0",
+    "prettier": "^3.10.3",
     "typescript": "^6.0.0",
-    "typescript-eslint": "^8.62.0",
-    "vitest": "^4.1.9"
+    "typescript-eslint": "^8.79.0",
+    "vitest": "^5.1.2"
   }
 }

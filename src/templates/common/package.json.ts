@@ -11,23 +11,24 @@ export function getPackageJsonTemplate(
   let devDependencies: Record<string, string>;
 
   const commonDevDependencies = {
-    typescript: '^7.0.2',
-    '@modelcontextprotocol/inspector': '^2.9.0',
-    '@types/node': '^26.6.4',
+    typescript: '^7.1.2',
+    // Tilde on purpose: 2.14 raised its Node floor above the engines field below.
+    '@modelcontextprotocol/inspector': '~2.13.0',
+    '@types/node': '^26.6.12',
   };
-  const zodDependency = { zod: '^4.6.5' };
-  const dotEnvDependency = { dotenv: '^18.0.5' };
+  const zodDependency = { zod: '^4.6.7' };
+  const dotEnvDependency = { dotenv: '^18.0.10' };
   // The client drives the server over an in-memory transport in the generated
   // tests, so it must track @modelcontextprotocol/server's major.
   const testDevDependencies = {
-    vitest: '^5.0.3',
-    '@modelcontextprotocol/client': '^2.3.0',
+    vitest: '^5.1.2',
+    '@modelcontextprotocol/client': '^2.6.0',
   };
 
   if (transport === 'stdio') {
     // Official SDK v2 stdio - no express needed
     dependencies = {
-      '@modelcontextprotocol/server': '^2.3.0',
+      '@modelcontextprotocol/server': '^2.6.0',
       ...zodDependency,
       ...dotEnvDependency,
     };
@@ -37,20 +38,20 @@ export function getPackageJsonTemplate(
       ...testDevDependencies,
     };
   } else {
-    // hono is a peer dependency of @modelcontextprotocol/node, so the generated
-    // project must declare it even though no template code imports it.
+    // hono stays on 4: @modelcontextprotocol/node depends on ^4. No template code
+    // imports it.
     dependencies = {
-      '@modelcontextprotocol/server': '^2.3.0',
-      '@modelcontextprotocol/express': '^2.0.2',
-      '@modelcontextprotocol/node': '^2.1.1',
-      express: '^5.2.1',
-      hono: '^4.13.13',
+      '@modelcontextprotocol/server': '^2.6.0',
+      '@modelcontextprotocol/express': '^2.0.3',
+      '@modelcontextprotocol/node': '^2.1.3',
+      express: '^5.3.0',
+      hono: '^4.13.28',
       ...zodDependency,
       ...dotEnvDependency,
     };
 
     if (withOAuth) {
-      dependencies['jose'] = '^6.2.12';
+      dependencies['jose'] = '^6.3.1';
     }
 
     devDependencies = {
@@ -85,7 +86,7 @@ export function getPackageJsonTemplate(
     dependencies,
     devDependencies,
     engines: {
-      // Floor set by @modelcontextprotocol/inspector, which requires >=22.19.0
+      // Floor set by @modelcontextprotocol/inspector 2.13, which requires >=22.19.0
       // (vitest 5 alone needs ^22.12.0). The SDK v2 packages only need >=20.
       // Node 20 is end-of-life, so this floor costs no supported user anything.
       node: '>=22.19.0',

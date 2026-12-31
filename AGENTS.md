@@ -99,13 +99,15 @@ Versions emitted into generated projects are hardcoded in `src/templates/common/
 Things to know before editing that list:
 
 - **`@modelcontextprotocol/sdk` is deliberately absent.** No template declares it any more — templates use the split v2 packages. Do not add it back, and never point it at `2.x`: the v2 packages are a different package line, and the v1 monolith's own `latest` is still `1.x`.
-- **`hono` is required for SDK HTTP projects.** It is a peer dependency of `@modelcontextprotocol/node`, so the generated project must declare it explicitly even though no template code imports it.
+- **`hono` stays on 4.** `@modelcontextprotocol/node` depends on `hono` `^4`, so a generated project on 5 would carry two copies. Generated HTTP projects declare it even though no template code imports it.
+- **`@modelcontextprotocol/inspector` is held at `~2.13.0`.** From 2.14 it requires Node `^22.23.4 || ^24.22.1 || >=26.12.1`, above the floor below. The tilde matters: Yarn refuses a package whose `engines` do not match, so a caret would break installs on older Node versions.
+- **Holds live in `HELD_PACKAGES`** in the update script, each with its reason. A run updates a held package only inside its range and prints `[HELD ...]` with the version it is skipping. Remove the entry when the reason goes away.
 - **Major bumps are flagged, not blocked.** The script tags any bump that crosses a major with `[MAJOR]` and repeats it in an end-of-run summary. Treat that as a required step, not a warning: generate each variant and run install + build before merging.
-- **The script only matches versions written as `^X.Y.Z`.** An exactly-pinned version is invisible to it and will rot silently, so write new entries with the caret.
+- **The script only matches versions written as `^X.Y.Z` or `~X.Y.Z`.** An exactly-pinned version is invisible to it and will rot silently, so write new entries with the caret (or a tilde, for a held package).
 
-Generated projects declare `engines: { node: '>=22.19.0' }`. That floor comes from `@modelcontextprotocol/inspector` (vitest 5 alone needs `^22.12.0`); the SDK v2 packages only need `>=20`. Node 20 is end-of-life, so it is kept rather than dropping the inspector. Re-check it when either package bumps its own engine field — a test pins the value.
+Generated projects declare `engines: { node: '>=22.19.0' }`. That floor comes from `@modelcontextprotocol/inspector` 2.13 (vitest 5 alone needs `^22.12.0`); the SDK v2 packages only need `>=20`. Node 20 is end-of-life, so it is kept rather than dropping the inspector. Re-check it when either package bumps its own engine field — a test pins the value.
 
-Generated projects are on **TypeScript 7** (the Go-native compiler); this repo stays on TypeScript 6 for now.
+Generated projects are on **TypeScript 7** (the Go-native compiler); this repo stays on TypeScript 6 because typescript-eslint only supports versions below 6.1, and linting crashes on 7.
 
 ### dotenv
 
@@ -329,7 +331,7 @@ Uses the **MCP TypeScript SDK v2** split packages with Express.js for full contr
 
 - `@modelcontextprotocol/server` — `McpServer`, `createMcpHandler`, types, OAuth types; `/stdio` subpath exports `serveStdio`
 - `@modelcontextprotocol/express` — `createMcpExpressApp`, `requireBearerAuth`, `mcpAuthMetadataRouter`, `getOAuthProtectedResourceMetadataUrl`
-- `@modelcontextprotocol/node` — `toNodeHandler` (peer-depends on `hono`, so generated HTTP projects declare `hono` explicitly)
+- `@modelcontextprotocol/node` — `toNodeHandler` (depends on `hono` `^4`)
 
 Generated projects serve protocol revision **`2026-07-28`** and also accept 2025-era clients.
 
