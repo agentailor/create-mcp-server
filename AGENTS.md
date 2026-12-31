@@ -18,11 +18,13 @@ create-mcp-server/
 │   │   └── skills/tool-design/     # Vendored skill (verbatim from upstream)
 │   ├── interactive.ts              # Interactive prompt flow (prompts library)
 │   ├── project-generator.ts        # Shared project generation logic
+│   ├── project-generator.test.ts   # Tests for which files get written
 │   └── templates/
 │       ├── common/                 # Shared template files
 │       │   ├── package.json.ts     # package.json template (transport-aware)
 │       │   ├── tsconfig.json.ts    # tsconfig.json template
 │       │   ├── gitignore.ts        # .gitignore template
+│       │   ├── pnpm-workspace.yaml.ts # pnpm-workspace.yaml template (pnpm only)
 │       │   ├── env.example.ts      # .env.example template
 │       │   ├── agents.md.ts        # AGENTS.md template (per-variant guidance)
 │       │   ├── agents.md.test.ts   # Tests for the AGENTS.md template
@@ -108,6 +110,16 @@ Things to know before editing that list:
 Generated projects declare `engines: { node: '>=22.19.0' }`. That floor comes from `@modelcontextprotocol/inspector` 2.13 (vitest 5 alone needs `^22.12.0`); the SDK v2 packages only need `>=20`. Node 20 is end-of-life, so it is kept rather than dropping the inspector. Re-check it when either package bumps its own engine field — a test pins the value.
 
 Generated projects are on **TypeScript 7** (the Go-native compiler); this repo stays on TypeScript 6 because typescript-eslint only supports versions below 6.1, and linting crashes on 7.
+
+### pnpm build scripts
+
+pnpm 11+ fails the install with `ERR_PNPM_IGNORED_BUILDS` when a dependency has a build script the project has not decided on. pnpm projects therefore get a `pnpm-workspace.yaml` (`src/templates/common/pnpm-workspace.yaml.ts`); npm and yarn projects do not.
+
+- **The Inspector is denied (`false`), not allowed.** Its postinstall installs its client packages in a source checkout and exits straight away under `node_modules`, so skipping it loses nothing. Re-check `scripts/install-clients.mjs` if an Inspector major changes it.
+- **Decide per package.** Do not set `strictDepBuilds: false` or `dangerouslyAllowAllBuilds`: they turn the check off for the user's own dependencies too. If a new template dependency has a build script, add an entry for it.
+- **It has to be this file.** pnpm no longer reads the `pnpm` field in `package.json`, and `allowBuilds` replaced `onlyBuiltDependencies` and `ignoredBuiltDependencies`.
+- **`packages: ['.']` is for pnpm 9**, which refuses to install when the file exists without a `packages` field. Later versions don't need it and behave the same with it.
+- **The Dockerfile copies it before installing, in both stages.** Without it the builder's `pnpm install` fails.
 
 ### dotenv
 
@@ -409,7 +421,7 @@ Features:
 - MCP Inspector CLI mode (`mcp-inspector --cli node dist/index.js`)
 - stdout is reserved for the MCP protocol — log to stderr only
 
-Generated project structure for HTTP templates (+auth.ts when OAuth is enabled):
+Generated project structure for HTTP templates (+auth.ts when OAuth is enabled, +pnpm-workspace.yaml for pnpm):
 ```
 {project-name}/
 ├── src/
@@ -432,7 +444,7 @@ Generated project structure for HTTP templates (+auth.ts when OAuth is enabled):
 └── README.md
 ```
 
-Generated project structure for stdio templates (no Dockerfile):
+Generated project structure for stdio templates (no Dockerfile, +pnpm-workspace.yaml for pnpm):
 ```
 {project-name}/
 ├── src/

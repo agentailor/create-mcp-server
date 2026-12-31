@@ -68,6 +68,23 @@ describe('deployment templates', () => {
         expect(template).toContain('COPY package.json pnpm-lock.yaml');
       });
 
+      // pnpm reads its build-script decisions from this file during install.
+      it('should copy pnpm-workspace.yaml before installing, in both stages', () => {
+        const template = getDockerfileTemplate({ packageManager: 'pnpm' });
+        const stages = template.split(/^FROM /m).slice(1);
+        expect(stages).toHaveLength(2);
+        for (const stage of stages) {
+          const copy = stage.indexOf('COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./');
+          expect(copy).toBeGreaterThan(-1);
+          expect(copy).toBeLessThan(stage.indexOf('RUN pnpm install'));
+        }
+      });
+
+      it.each(['npm', 'yarn'] as const)('should not copy pnpm-workspace.yaml for %s', (pm) => {
+        const template = getDockerfileTemplate({ packageManager: pm });
+        expect(template).not.toContain('pnpm-workspace.yaml');
+      });
+
       it('should enable corepack for pnpm', () => {
         const template = getDockerfileTemplate({ packageManager: 'pnpm' });
         expect(template).toContain('corepack enable');
