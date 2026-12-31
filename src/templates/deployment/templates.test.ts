@@ -10,9 +10,9 @@ describe('deployment templates', () => {
       expect(template).toContain('AS production');
     });
 
-    it('should use Node 22 Alpine', () => {
+    it('should use Node 24 Alpine', () => {
       const template = getDockerfileTemplate();
-      expect(template).toContain('FROM node:22-alpine');
+      expect(template).toContain('FROM node:24-alpine');
     });
 
     it('should copy dist folder from builder', () => {

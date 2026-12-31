@@ -284,7 +284,8 @@ Things that keep it working:
   would execute immediately; the human approval is the guard. Switching the
   workflow back to plain `npm publish` fails with `403 OIDC permission denied
   for this action` — that is this setting working, not a bug.
-- **npm must be ≥ 11.15.0** (staged publishing). Node 22 ships npm 10, so the
+- **npm must be ≥ 11.15.0** (staged publishing). The npm bundled with
+  Node varies by release, so the
   workflow upgrades npm before publishing. Don't remove that step.
 - **Renaming `publish.yml` breaks publishing** until the trusted publisher on
   npmjs.com is updated to the new filename.
@@ -457,7 +458,7 @@ All generated projects include deployment configuration by default:
 ### Dockerfile
 
 Multi-stage build for production:
-- Uses Node 22 Alpine as base image
+- Uses Node 24 Alpine as base image (Node 25 and later drop Corepack, which the pnpm and yarn variants use)
 - Builds TypeScript in builder stage
 - Copies only production dependencies and dist to final image
 - Exposes port 3000
