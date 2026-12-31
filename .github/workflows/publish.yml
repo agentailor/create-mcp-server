@@ -25,7 +25,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_TAG }}
 
@@ -43,13 +43,14 @@ jobs:
           echo "Version match: $PACKAGE_VERSION"
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: 'npm'
           registry-url: 'https://registry.npmjs.org'
 
-      # Staged publishing needs npm >= 11.15.0; Node 22 ships npm 10.
+      # Staged publishing needs npm >= 11.15.0; the npm bundled
+      # with Node varies by release, so do not rely on it.
       - name: Upgrade npm
         run: npm install -g npm@latest
 
