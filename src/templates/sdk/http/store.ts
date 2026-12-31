@@ -33,7 +33,14 @@ export class UnknownTagError extends Error {
 
 export const MAX_TITLE_LENGTH = 120;
 
+/** How long an identical note counts as a likely repeat rather than a new one. */
+export const DUPLICATE_WINDOW_MS = 5 * 60 * 1000;
+
 const notes = new Map<string, Note>();
+
+// Ids of deleted notes, so deleting twice can be told apart from a wrong id.
+// With a database this would be a deleted_at column.
+const deletedIds = new Set<string>();
 
 let counter = 0;
 
@@ -75,6 +82,32 @@ export function get(id: string): Note | undefined {
   return notes.get(id);
 }
 
+/**
+ * The newest note with the same content saved within the last few minutes.
+ *
+ * Tags are compared in any order. Older matches are ignored: the same note a
+ * day later is more likely to be meant.
+ */
+export function findRecentDuplicate(input: { title: string; body: string; tags?: string[] }): Note | undefined {
+  const title = input.title.trim();
+  const tags = tagKey(input.tags ?? []);
+  const since = Date.now() - DUPLICATE_WINDOW_MS;
+
+  return [...notes.values()]
+    .reverse()
+    .find(
+      (note) =>
+        note.title === title &&
+        note.body === input.body &&
+        tagKey(note.tags) === tags &&
+        Date.parse(note.createdAt) >= since
+    );
+}
+
+function tagKey(tags: string[]): string {
+  return JSON.stringify([...tags].sort());
+}
+
 export function create(input: { title: string; body: string; tags?: string[] }): Note {
   const title = input.title.trim();
 
@@ -99,12 +132,20 @@ export function create(input: { title: string; body: string; tags?: string[] }):
 
 /** Deletes a note. Returns false when no note had that id. */
 export function remove(id: string): boolean {
-  return notes.delete(id);
+  const removed = notes.delete(id);
+  if (removed) deletedIds.add(id);
+  return removed;
+}
+
+/** True when a note had this id and has been deleted. */
+export function wasDeleted(id: string): boolean {
+  return deletedIds.has(id);
 }
 
 /** Test helper: replaces all notes. Not part of the tool surface. */
 export function seedForTests(seed: Note[]): void {
   notes.clear();
+  deletedIds.clear();
   counter = 0;
   for (const note of seed) notes.set(note.id, note);
 }

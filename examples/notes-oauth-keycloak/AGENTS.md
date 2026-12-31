@@ -57,6 +57,16 @@ When adding one:
   confidently report "you have none" when the truth is "you misspelled it".
 - **Return what the next call needs.** If a create returns the new id, the agent
   can chain straight into a read without a lookup.
+- **Make anything that acts safe to repeat.** An agent that misses a reply calls
+  again, and an MCP server is not given the client's tool call id to spot it by.
+  Prefer writes that set a state. When a create matches a recent one, return the
+  earlier result and ask for an explicit confirmation before acting again. For a
+  database use a unique key; for an API that accepts one, send an idempotency
+  key. Report a timeout as "unknown, it may have happened, here is how to check",
+  never as an error, which reads as "try again".
+- **Set `annotations`.** Mark reads with `readOnlyHint: true`, and say whether a
+  write is `destructiveHint` or `idempotentHint`. A tool without them is treated
+  as potentially destructive. They are hints for the client, not enforcement.
 
 ### Organizing tools as they grow
 

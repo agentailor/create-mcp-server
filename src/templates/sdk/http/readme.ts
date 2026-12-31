@@ -196,6 +196,10 @@ well. Notes are held in memory, so they last until the process restarts.
   - \`title\`: Non-empty, at most 120 characters
   - \`body\`: Plain text
   - \`tags\` (optional): Tags used to filter in \`list_notes\`
+  - \`confirm_repeat\` (optional): Save even if an identical note was just saved
+
+  Safe to repeat: an identical note saved within five minutes comes back as
+  \`possible_duplicate\` with the earlier note, and nothing new is saved.
 
 - **delete_note** - Delete a note, after asking the user to confirm.
   - \`id\`: Note id as returned by \`list_notes\` or \`create_note\`
@@ -203,6 +207,7 @@ well. Notes are held in memory, so they last until the process restarts.
   Uses elicitation: the client shows the user a Delete it / Keep it choice
   before anything happens. Declining, dismissing, or a client that cannot ask
   all return \`deleted: false\` with the reason, never a silent success.
+  Deleting the same note again returns \`deleted: true\` without asking.
 
 ### Resources
 

@@ -51,6 +51,7 @@ export function registerTools(server: McpServer): void {
               \`Defaults to \${DEFAULT_LIMIT}.\`
           ),
       }),
+      annotations: { readOnlyHint: true },
     },
     async ({ tag, limit }): Promise<CallToolResult> => {
       const effectiveLimit = limit ?? DEFAULT_LIMIT;
@@ -108,6 +109,7 @@ export function registerTools(server: McpServer): void {
               'Format: "note_" followed by 8 hex characters. Example: "note_0000000a".'
           ),
       }),
+      annotations: { readOnlyHint: true },
     },
     async ({ id }): Promise<CallToolResult> => {
       const note = notes.get(id);
@@ -128,7 +130,10 @@ export function registerTools(server: McpServer): void {
     {
       description:
         'Save a new note and return it, including the id assigned to it. Use ' +
-        'the returned id to read the note back with get_note - no lookup needed.',
+        'the returned id to read the note back with get_note - no lookup needed. ' +
+        'Returns status "created", or "possible_duplicate" when an identical note ' +
+        'was saved in the last few minutes: nothing new is saved, and the ' +
+        'earlier note is returned instead.',
       inputSchema: z.object({
         title: z
           .string()
@@ -144,11 +149,39 @@ export function registerTools(server: McpServer): void {
             'Tags used to filter in list_notes. Lowercase, no spaces. ' +
               'Example: ["release", "checklist"]. Defaults to no tags.'
           ),
+        confirm_repeat: z
+          .boolean()
+          .optional()
+          .describe(
+            'Save the note even if an identical one was just saved. Defaults to ' +
+              'false. Set true only after a "possible_duplicate" reply, when a ' +
+              'second copy is really wanted.'
+          ),
       }),
+      annotations: { destructiveHint: false, idempotentHint: false },
     },
-    async ({ title, body, tags }): Promise<CallToolResult> => {
+    async ({ title, body, tags, confirm_repeat }): Promise<CallToolResult> => {
+      // An agent that missed the first reply calls again, and MCP gives the
+      // server no call id to recognise the repeat by. So point the likely
+      // duplicate out and let the agent decide, rather than saving it twice or
+      // blocking a copy the user wants.
+      const earlier = confirm_repeat
+        ? undefined
+        : notes.findRecentDuplicate({ title, body, tags });
+
+      if (earlier) {
+        return toolJson({
+          status: 'possible_duplicate',
+          earlier,
+          next:
+            'Nothing new was saved, because this matches a note saved moments ago. ' +
+            'Use the earlier note, or call create_note again with ' +
+            'confirm_repeat: true if a second copy is really wanted.',
+        });
+      }
+
       try {
-        return toolJson(notes.create({ title, body, tags }));
+        return toolJson({ status: 'created', ...notes.create({ title, body, tags }) });
       } catch (error) {
         if (error instanceof RangeError) {
           return toolError(
@@ -168,7 +201,9 @@ export function registerTools(server: McpServer): void {
         'Permanently delete a note by its id. The user is asked to confirm ' +
         'first, and nothing is deleted without their yes. Returns deleted: true ' +
         'when the note is gone, or deleted: false with the reason - the user ' +
-        'kept it, dismissed the question, or this client cannot ask them.',
+        'kept it, dismissed the question, or this client cannot ask them. Repeating ' +
+        'the call for a note that is already deleted is harmless: it returns ' +
+        'deleted: true without asking again.',
       inputSchema: z.object({
         id: z
           .string()
@@ -177,11 +212,15 @@ export function registerTools(server: McpServer): void {
               'create_note. Example: "note_0000000a".'
           ),
       }),
-      annotations: { destructiveHint: true },
+      annotations: { destructiveHint: true, idempotentHint: true },
     },
     async ({ id }, ctx): Promise<CallToolResult | InputRequiredResult> => {
       const note = notes.get(id);
       if (!note) {
+        // A repeat of a delete that worked is a success, not an error: "nothing
+        // was deleted" would have the agent report that the delete failed.
+        if (notes.wasDeleted(id)) return alreadyDeleted(id);
+
         return toolError(
           \`No note has id "\${id}", so nothing was deleted. \` +
             'Call list_notes to see the available notes and their ids.'
@@ -228,9 +267,7 @@ export function registerTools(server: McpServer): void {
         return toolJson({ deleted: false, id, reason });
       }
 
-      if (!notes.remove(id)) {
-        return toolError(\`Note "\${id}" was already deleted.\`);
-      }
+      if (!notes.remove(id)) return alreadyDeleted(id);
       return toolJson({ deleted: true, id });
     }
   );
@@ -282,6 +319,15 @@ function canAskUser(server: McpServer, ctx: ServerContext): boolean {
   const elicitation = capabilities?.elicitation;
   // An empty elicitation capability means form mode, from before modes existed.
   return elicitation !== undefined && (elicitation.form !== undefined || elicitation.url === undefined);
+}
+
+/** The answer to a repeated delete: same outcome as the first, and says so. */
+function alreadyDeleted(id: string): CallToolResult {
+  return toolJson({
+    deleted: true,
+    id,
+    note: 'This note was already deleted by an earlier call. Nothing more to do.',
+  });
 }
 
 /** Wraps a payload as the JSON text result an agent reads. */

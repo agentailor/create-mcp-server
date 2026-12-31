@@ -18,14 +18,15 @@ Neither layer subsumes the other. A tool can pass every test in layer 1 and stil
 
 **The floor: every tool gets a contract test, and an eval too where the budget allows.** Everything below is detail on what to assert and why. If you take one thing from this file, take that sentence.
 
-> The worked example below comes from [Cameron](https://github.com/agentailor/cameron), a public personal-finance agent, and is reproduced as-is from shipped code. It's TypeScript with `vitest` because that's what that project uses — **you are expected to adapt it, not copy it.** Nothing about the runner, the mocking API, or the assertion syntax is part of the guidance; see [What transfers, what doesn't](#what-transfers-what-doesnt).
+> The truncation example below comes from [Cameron](https://github.com/agentailor/cameron), a public personal-finance agent, and is reproduced as-is from shipped code. It's TypeScript with `vitest` because that's what that project uses — **you are expected to adapt it, not copy it.** Nothing about the runner, the mocking API, or the assertion syntax is part of the guidance; see [What transfers, what doesn't](#what-transfers-what-doesnt).
 
 ## Table of Contents
 
 1. [Layer 1 — Deterministic tests](#layer-1--deterministic-tests)
 2. [Worked example: truncation that lies](#worked-example-truncation-that-lies)
-3. [Layer 2 — Evals](#layer-2--evals)
-4. [Where each layer lives](#where-each-layer-lives)
+3. [Tools with effects: two tests](#tools-with-effects-two-tests)
+4. [Layer 2 — Evals](#layer-2--evals)
+5. [Where each layer lives](#where-each-layer-lives)
 
 ---
 
@@ -41,6 +42,7 @@ Whichever kinds you write, the target is the same. Most of this skill's [Validat
 | **Helpful on failure** | Errors come back as structured, actionable objects rather than throwing or returning a bare code. |
 | **Contextual** | The payload actually contains the fields the description promised. |
 | **Parameterized** | Defaults apply as documented; optional-vs-required behaves as documented; filters reach the data layer. |
+| **Safe to repeat** | A replayed call acts once and returns the first result; a timeout comes back as `unknown`, with guidance. |
 
 Plus one that isn't on the checklist but belongs here: **a "no results" payload must mean what the agent will read it to mean.** An unknown category and a real category with zero rows both produce an empty list. If the payload doesn't distinguish them, the agent reports "you have no transactions" when the truth is "you typoed the category name."
 
@@ -151,6 +153,53 @@ it("does not claim truncation when the result is complete", async () => {
 ```
 
 The same shape covers the ambiguous-empty case — assert that an unknown category comes back *named as unknown*, with a pointer to the tool that lists valid ones, and that the data layer was never queried at all.
+
+---
+
+## Tools with effects: two tests
+
+A tool that sends, pays or notifies needs two more tests, one per [kind of repeat](effects.md#two-kinds-of-repeat). These use the `send_message` shape from [effects.md](effects.md#worked-shape-send_message). They are illustrative, not taken from Cameron. `callTool` passes the call's key the way the runtime would, and `gateway` is a fake provider.
+
+**1. The same call replayed acts once and answers the same:**
+
+```ts
+it("sends once when the same call is replayed, and returns the first result", async () => {
+  gateway.send.mockResolvedValue({ id: "msg-81" });
+  const args = { to: "+15550100", body: "Running 20 min late" };
+
+  const first = await callTool(sendMessage, args, { callKey: "run-12:call-3" });
+  const replay = await callTool(sendMessage, args, { callKey: "run-12:call-3" });
+
+  expect(gateway.send).toHaveBeenCalledTimes(1);
+  expect(first.status).toBe("sent");
+  expect(replay).toEqual(first);
+});
+```
+
+**2. A timeout is reported as unknown, with the next move:**
+
+```ts
+it("reports a timeout as unknown and tells the agent not to call again", async () => {
+  gateway.send.mockRejectedValue(new Error("ETIMEDOUT"));
+  const args = { to: "+15550100", body: "Running 20 min late" };
+
+  const result = await callTool(sendMessage, args, { callKey: "run-12:call-3" });
+
+  expect(result.status).toBe("unknown");
+  expect(result.next).toMatch(/do not call .*again/i);
+  expect(result.next).toContain("get_message_status");
+
+  // A replay must not turn "unknown" into a second send.
+  await callTool(sendMessage, args, { callKey: "run-12:call-3" });
+  expect(gateway.send).toHaveBeenCalledTimes(1);
+});
+```
+
+Each has an inverse worth adding: two calls with different keys and different messages send twice, and a rejection from the provider comes back as `failed`, not `unknown`.
+
+The first test uses a fake store, so it proves the logic but not the constraint. If the guard relies on a unique key in a real database, add an integration test that fires the same call twice at once.
+
+Whether the agent *obeys* "do not call again" is a layer 2 question: make the provider time out in an eval, and check that the tool was called once.
 
 ---
 

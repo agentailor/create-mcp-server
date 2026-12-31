@@ -98,7 +98,9 @@ const me = await call(alice, 'whoami');
 check(me.user === 'alice', 'whoami reports alice');
 check(me.scopes.includes('mcp:tools'), 'the token carries the mcp:tools scope');
 
-const note = await call(alice, 'create_note', { title: 'Smoke test', body: 'from alice' });
+// Unique per run, so a rerun within five minutes is not taken for a repeat.
+const draft = { title: 'Smoke test', body: `from alice, ${new Date().toISOString()}` };
+const note = await call(alice, 'create_note', draft);
 const aliceNotes = await call(alice, 'list_notes');
 check(
   aliceNotes.notes.some((n) => n.id === note.id),
@@ -111,6 +113,16 @@ const bobNotes = await call(bob, 'list_notes');
 check(!bobNotes.notes.some((n) => n.id === note.id), "bob's list does not include alice's note");
 const peek = await bob.callTool({ name: 'get_note', arguments: { id: note.id } });
 check(peek.isError === true, "bob cannot read alice's note by id");
+
+// Repeating a create returns the first note. Bob sending the same content is not
+// told about Alice's: he just gets his own.
+const repeat = await call(alice, 'create_note', draft);
+check(
+  repeat.status === 'possible_duplicate' && repeat.earlier.id === note.id,
+  'repeating a create returns the earlier note instead of a second one'
+);
+const bobSame = await call(bob, 'create_note', draft);
+check(bobSame.status === 'created', "bob's identical note is not matched against alice's");
 
 // 7. delete_note asks before deleting, over real HTTP with a real token.
 // Bob cannot delete Alice's note even if he says yes: it is not his.
@@ -139,6 +151,13 @@ check(
   confirmed.deleted === true && !afterDelete.notes.some((n) => n.id === note.id),
   'confirming deletes the note'
 );
+
+// Repeating the delete succeeds for Alice; for Bob the note never existed.
+const again = await call(aliceSaysYes, 'delete_note', { id: note.id });
+check(again.deleted === true, 'repeating the delete still reports it as deleted');
+const bobAgain = await bobSaysYes.callTool({ name: 'delete_note', arguments: { id: note.id } });
+check(bobAgain.isError === true, "bob cannot tell that alice's note was deleted");
+await call(bobSaysYes, 'delete_note', { id: bobSame.id });
 
 await Promise.all(
   [alice, bob, bobSaysYes, aliceSaysNo, aliceSaysYes].map((client) => client.close())

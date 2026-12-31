@@ -19,7 +19,7 @@ describe('vendored skill assets', () => {
     expect(root).toContain('references');
 
     const references = await readdir(join(ASSET_DIR, 'references'));
-    expect(references.sort()).toEqual(['examples.md', 'principles.md', 'testing.md']);
+    expect(references.sort()).toEqual(['effects.md', 'examples.md', 'principles.md', 'testing.md']);
   });
 
   // The frontmatter is what makes it loadable as a skill rather than a doc.

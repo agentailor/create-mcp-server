@@ -228,4 +228,33 @@ describe('server', () => {
     expect(result.reason).toContain('could not be asked');
     expect(notes.get(LOCAL_OWNER, note.id)).toBeDefined();
   });
+
+  // example: added, ported from the template.
+  it('is safe to repeat a create or a delete', async () => {
+    // An agent that misses a reply calls again. The second call must not act
+    // twice, and must not read like the first one failed.
+    const asking = await connect({ action: 'accept', content: { decision: 'delete' } });
+    const call = async (name: string, args: Record<string, unknown>) =>
+      (await asking.callTool({ name, arguments: args })) as CallToolResult;
+    const note = { title: 'Ship v2', body: 'draft' };
+
+    const created = payload(await call('create_note', note));
+    const repeat = payload(await call('create_note', note));
+
+    expect(created.status).toBe('created');
+    expect(repeat.status).toBe('possible_duplicate');
+    expect(repeat.earlier.id).toBe(created.id);
+    expect(repeat.next).toContain('confirm_repeat');
+    expect(payload(await call('list_notes', {})).matched).toBe(1);
+
+    // A second copy is still possible when it is really wanted.
+    const wanted = payload(await call('create_note', { ...note, confirm_repeat: true }));
+    expect(wanted.status).toBe('created');
+
+    expect(payload(await call('delete_note', { id: created.id })).deleted).toBe(true);
+    expect(payload(await call('delete_note', { id: created.id })).deleted).toBe(true);
+
+    // An id that never existed is still a mistake worth reporting.
+    expect((await call('delete_note', { id: 'note_zzzzzzzz' })).isError).toBe(true);
+  });
 });

@@ -46,7 +46,7 @@ export const SKILLS_ADD_COMMAND = `npx skills add ${SKILL_REPO} --skill ${SKILL_
 /**
  * The vendored skill, copied verbatim from `agentailor/skills`.
  *
- * Kept as real files rather than string templates: it is ~50KB of markdown
+ * Kept as real files rather than string templates: it is ~60KB of markdown
  * full of code fences, which would need escaping in a template literal and
  * would be unreadable and unreviewable. See "The tool-design skill" in
  * AGENTS.md for how to refresh it.
