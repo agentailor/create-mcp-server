@@ -1,7 +1,8 @@
 import type { BaseTemplateOptions, PackageManager } from '../common/types.js';
 
 interface PackageManagerDockerConfig {
-  lockFile: string;
+  /** Files the install step needs besides package.json. */
+  installFiles: string;
   install: string;
   installProd: string;
   build: string;
@@ -10,20 +11,20 @@ interface PackageManagerDockerConfig {
 
 const packageManagerConfigs: Record<PackageManager, PackageManagerDockerConfig> = {
   npm: {
-    lockFile: 'package-lock.json',
+    installFiles: 'package-lock.json',
     install: 'npm ci',
     installProd: 'npm ci --omit=dev',
     build: 'npm run build',
   },
   pnpm: {
-    lockFile: 'pnpm-lock.yaml',
+    installFiles: 'pnpm-lock.yaml pnpm-workspace.yaml',
     install: 'pnpm install --frozen-lockfile',
     installProd: 'pnpm install --frozen-lockfile --prod',
     build: 'pnpm run build',
     setup: 'RUN corepack enable && corepack prepare pnpm@latest --activate',
   },
   yarn: {
-    lockFile: 'yarn.lock',
+    installFiles: 'yarn.lock',
     install: 'yarn install --frozen-lockfile',
     installProd: 'yarn install --frozen-lockfile --production',
     build: 'yarn build',
@@ -43,7 +44,7 @@ FROM node:24-alpine AS builder
 WORKDIR /app
 ${setupStep}
 # Copy package files
-COPY package.json ${config.lockFile} ./
+COPY package.json ${config.installFiles} ./
 
 # Install all dependencies (including dev)
 RUN ${config.install}
@@ -60,7 +61,7 @@ FROM node:24-alpine AS production
 WORKDIR /app
 ${setupStep}
 # Copy package files
-COPY package.json ${config.lockFile} ./
+COPY package.json ${config.installFiles} ./
 
 # Install production dependencies only
 RUN ${config.installProd}

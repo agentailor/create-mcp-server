@@ -3,6 +3,7 @@ import { getPackageJsonTemplate } from './package.json.js';
 import { getTsconfigTemplate } from './tsconfig.json.js';
 import { getGitignoreTemplate } from './gitignore.js';
 import { getEnvExampleTemplate } from './env.example.js';
+import { getPnpmWorkspaceTemplate } from './pnpm-workspace.yaml.js';
 
 describe('common templates', () => {
   const projectName = 'test-project';
@@ -140,6 +141,20 @@ describe('common templates', () => {
     it('should ignore .env', () => {
       const template = getGitignoreTemplate();
       expect(template).toContain('.env');
+    });
+  });
+
+  describe('getPnpmWorkspaceTemplate', () => {
+    it('should decide on the inspector build script only, keeping the check on', () => {
+      const settings = getPnpmWorkspaceTemplate()
+        .split('\n')
+        .filter((line) => line.trim() && !line.trim().startsWith('#'));
+      expect(settings).toEqual([
+        'packages:',
+        "  - '.'",
+        'allowBuilds:',
+        "  '@modelcontextprotocol/inspector': false",
+      ]);
     });
   });
 

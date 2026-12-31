@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { execSync } from 'node:child_process';
 import { getPackageJsonTemplate } from './templates/common/package.json.js';
 import { getTsconfigTemplate } from './templates/common/tsconfig.json.js';
+import { getPnpmWorkspaceTemplate } from './templates/common/pnpm-workspace.yaml.js';
 import { getGitignoreTemplate } from './templates/common/gitignore.js';
 import { getEnvExampleTemplate } from './templates/common/env.example.js';
 import { getAgentsMdTemplate } from './templates/common/agents.md.js';
@@ -127,6 +128,12 @@ export async function generateProject(config: ProjectConfig): Promise<void> {
     writeFile(join(projectPath, '.env.example'), getEnvExampleTemplate(templateOptions)),
     writeFile(join(projectPath, 'AGENTS.md'), getAgentsMdTemplate(projectName, templateOptions))
   );
+
+  if (packageManager === 'pnpm') {
+    filesToWrite.push(
+      writeFile(join(projectPath, 'pnpm-workspace.yaml'), getPnpmWorkspaceTemplate())
+    );
+  }
 
   // Deployment files for HTTP transport only (stdio servers are not HTTP services)
   if (transport === 'http') {
