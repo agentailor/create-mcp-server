@@ -25,10 +25,10 @@ describe('common templates', () => {
       expect(pkg.dependencies['@modelcontextprotocol/sdk']).toBeUndefined();
     });
 
-    it('should include hono for SDK HTTP (peer dependency of @modelcontextprotocol/node)', () => {
+    it('should include hono for SDK HTTP, on the major @modelcontextprotocol/node depends on', () => {
       const template = getPackageJsonTemplate(projectName);
       const pkg = JSON.parse(template);
-      expect(pkg.dependencies['hono']).toBeDefined();
+      expect(pkg.dependencies['hono']).toMatch(/^\^4\./);
     });
 
     it('should include dotenv for SDK', () => {
@@ -77,6 +77,15 @@ describe('common templates', () => {
       const template = getPackageJsonTemplate(projectName, { transport: 'http' });
       const pkg = JSON.parse(template);
       expect(pkg.scripts.inspect).toContain('http://localhost:3000/mcp');
+    });
+
+    // Inspector 2.14 needs a newer Node than the engines floor, and Yarn refuses
+    // to install a package whose engines do not match. A caret would allow it.
+    it('should hold the inspector below 2.14', () => {
+      for (const transport of ['http', 'stdio'] as const) {
+        const pkg = JSON.parse(getPackageJsonTemplate(projectName, { transport }));
+        expect(pkg.devDependencies['@modelcontextprotocol/inspector']).toMatch(/^~2\.13\./);
+      }
     });
 
     // The inspector devDependency requires >=22.19.0; a lower floor makes npm

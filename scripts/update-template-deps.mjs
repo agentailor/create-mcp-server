@@ -42,15 +42,35 @@ const TEMPLATE_PACKAGES = [
   '@types/express',
 ];
 
+// Packages that must not follow `latest`. Each stays inside its range until the
+// reason no longer applies; the run prints what is being held back.
+const HELD_PACKAGES = {
+  // 2.14+ requires Node ^22.23.4 || ^24.22.1 || >=26.12.1, above the
+  // engines floor of generated projects.
+  '@modelcontextprotocol/inspector': '~2.13.0',
+  // @modelcontextprotocol/node depends on hono ^4.
+  hono: '^4.0.0',
+};
+
 // A major bump needs a human to build a real generated project before it ships.
 function isMajorBump(oldVersion, newVersion) {
   if (oldVersion === '?') return false;
   return oldVersion.split('.')[0] !== newVersion.split('.')[0];
 }
 
-function getLatestVersion(pkg) {
+function getLatestVersion(pkg, range) {
   try {
-    return execSync(`npm view ${pkg} version`, { encoding: 'utf8' }).trim();
+    if (!range) return execSync(`npm view ${pkg} version`, { encoding: 'utf8' }).trim();
+
+    // A range returns one version or a list of them.
+    const found = JSON.parse(
+      execSync(`npm view "${pkg}@${range}" version --json`, { encoding: 'utf8' })
+    );
+    return [found]
+      .flat()
+      .filter((version) => !version.includes('-'))
+      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+      .at(-1);
   } catch (err) {
     console.error(`  Failed to fetch version for ${pkg}: ${err.message}`);
     return null;
@@ -65,23 +85,23 @@ function escapeRegex(str) {
 function updateVersionInContent(content, pkg, newVersion) {
   // Pattern 1: quoted key — '@scope/pkg': '^1.0.0' or "@scope/pkg": "^1.0.0"
   const quotedKey = new RegExp(
-    `(['"]${escapeRegex(pkg)}['"]\\s*:\\s*['"])\\^[\\d.]+(['"])`,
+    `(['"]${escapeRegex(pkg)}['"]\\s*:\\s*['"][~^])[\\d.]+(['"])`,
     'g'
   );
   // Pattern 2: unquoted key — pkg: '^1.0.0'
   const unquotedKey = new RegExp(
-    `(\\b${escapeRegex(pkg)}\\s*:\\s*['"])\\^[\\d.]+(['"])`,
+    `(\\b${escapeRegex(pkg)}\\s*:\\s*['"][~^])[\\d.]+(['"])`,
     'g'
   );
   // Pattern 3: bracket assignment — dependencies['pkg'] = '^1.0.0'
   const bracketAssign = new RegExp(
-    `(\\[['"]${escapeRegex(pkg)}['"]\\]\\s*=\\s*['"])\\^[\\d.]+(['"])`,
+    `(\\[['"]${escapeRegex(pkg)}['"]\\]\\s*=\\s*['"][~^])[\\d.]+(['"])`,
     'g'
   );
   return content
-    .replace(quotedKey, `$1^${newVersion}$2`)
-    .replace(unquotedKey, `$1^${newVersion}$2`)
-    .replace(bracketAssign, `$1^${newVersion}$2`);
+    .replace(quotedKey, `$1${newVersion}$2`)
+    .replace(unquotedKey, `$1${newVersion}$2`)
+    .replace(bracketAssign, `$1${newVersion}$2`);
 }
 
 async function main() {
@@ -92,25 +112,29 @@ async function main() {
   const majorBumps = [];
 
   for (const pkg of TEMPLATE_PACKAGES) {
-    const newVersion = getLatestVersion(pkg);
+    const range = HELD_PACKAGES[pkg];
+    const newVersion = getLatestVersion(pkg, range);
     if (!newVersion) continue;
+
+    const latest = range ? getLatestVersion(pkg) : newVersion;
+    const held = latest && latest !== newVersion ? `   [HELD at ${range}, latest is ${latest}]` : '';
 
     // Extract current file version BEFORE comparison or mutation.
     // Tries quoted key, unquoted key, and bracket assignment forms.
     const oldMatch =
-      content.match(new RegExp(`['"]${escapeRegex(pkg)}['"]\\s*:\\s*['"]\\^([\\d.]+)['"]`)) ||
-      content.match(new RegExp(`\\b${escapeRegex(pkg)}\\s*:\\s*['"]\\^([\\d.]+)['"]`)) ||
-      content.match(new RegExp(`\\[['"]${escapeRegex(pkg)}['"]\\]\\s*=\\s*['"]\\^([\\d.]+)['"]`));
+      content.match(new RegExp(`['"]${escapeRegex(pkg)}['"]\\s*:\\s*['"][~^]([\\d.]+)['"]`)) ||
+      content.match(new RegExp(`\\b${escapeRegex(pkg)}\\s*:\\s*['"][~^]([\\d.]+)['"]`)) ||
+      content.match(new RegExp(`\\[['"]${escapeRegex(pkg)}['"]\\]\\s*=\\s*['"][~^]([\\d.]+)['"]`));
     const oldVersion = oldMatch ? oldMatch[1] : '?';
 
     const updated = updateVersionInContent(content, pkg, newVersion);
 
     if (updated === content) {
-      console.log(`  ${pkg}: ^${oldVersion} (up to date)`);
+      console.log(`  ${pkg}: ${oldVersion} (up to date)${held}`);
     } else {
       const major = isMajorBump(oldVersion, newVersion);
-      console.log(`  ${pkg}: ^${oldVersion} → ^${newVersion}${major ? '   [MAJOR]' : ''}`);
-      if (major) majorBumps.push(`${pkg}: ^${oldVersion} → ^${newVersion}`);
+      console.log(`  ${pkg}: ${oldVersion} → ${newVersion}${major ? '   [MAJOR]' : ''}${held}`);
+      if (major) majorBumps.push(`${pkg}: ${oldVersion} → ${newVersion}`);
       content = updated;
       hasChanges = true;
     }
